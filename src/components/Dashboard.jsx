@@ -1362,146 +1362,47 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
       )}
 
       {currentUser && (
-      <div
-        className="dashboard-header card"
-        style={{ padding: "0.6rem 1rem", marginBottom: "1rem" }}
-      >
-        {currentUser && (
-          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-            <button
-              className="btn btn-primary"
-              onClick={() => {
-                setShowFetchModal(true);
-                setFetchError("");
-                setNewGstInput("");
-              }}
-              style={{ whiteSpace: "nowrap" }}
-            >
-              <Plus size={18} /> Fetch New GST
-            </button>
-            <button
-              className="btn btn-secondary"
-              onClick={handleRecalculateAll}
-              style={{ whiteSpace: "nowrap" }}
-              disabled={loading}
-            >
-              <RefreshCw size={16} className={loading ? "spin" : ""} />{" "}
-              Recalculate All
-            </button>
-            {currentUser?.role === "super_admin" && (
-              <button
-                className="btn btn-secondary"
-                onClick={() => {
-                  if (!showRefreshPanel) {
-                    setViewMode("list");
-                    setSelectedGstins(new Set());
-                    setRefreshResult(null);
-                  }
-                  setShowRefreshPanel((p) => !p);
-                }}
-                style={{
-                  whiteSpace: "nowrap",
-                  borderColor: showRefreshPanel ? "#2563eb" : "#3b82f6",
-                  color: "#1d4ed8",
-                  background: showRefreshPanel ? "#dbeafe" : "",
-                }}
-              >
-                <CloudDownload size={16} />{" "}
-                {showRefreshPanel ? "Cancel Refresh" : "Refresh from API"}
-              </button>
-            )}
-            <button
-              className="btn btn-secondary"
-              onClick={handleExportExcel}
-              disabled={isExporting}
-              style={{
-                whiteSpace: "nowrap",
-                borderColor: "#10b981",
-                color: "#047857",
-                background: "#d1fae5",
-                opacity: isExporting ? 0.7 : 1,
-              }}
-            >
-              <Download size={16} /> {isExporting ? "Exporting..." : "Export Excel"}
-            </button>
-            {currentUser?.role === "super_admin" && (
-              <>
-                <button
-                  onClick={() => setShowNewVendors(true)}
-                  className="btn"
-                  style={{
-                    whiteSpace: "nowrap",
-                    background: "#0ea5e9",
-                    color: "white",
-                    border: "none",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                  }}
-                >
-                  <Users size={16} /> New Vendors
-                </button>
-                <button
-                  onClick={() => onOpenGstr7()}
-                  className="btn"
-                  style={{
-                    whiteSpace: "nowrap",
-                    background: "#8b5cf6",
-                    color: "white",
-                    border: "none",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                  }}
-                >
-                  <ShieldCheck size={16} /> GSTR-7 Master
-                </button>
-                <button
-                  onClick={() => navigate("/grc/master-view")}
-                  className="btn"
-                  style={{
-                    whiteSpace: "nowrap",
-                    background: "#0f766e",
-                    color: "white",
-                    border: "none",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                  }}
-                >
-                  <Table2 size={16} /> Master View
-                </button>
-              </>
-            )}
-          </div>
-        )}
-
-        {/* ── Search Bar & View Mode Toggle (Row 1 - Full Width) ── */}
         <div
+          className="dashboard-header card"
           style={{
+            padding: "0.85rem 1rem",
+            marginBottom: "1rem",
+            borderRadius: "12px",
             display: "flex",
-            gap: "0.75rem",
-            alignItems: "center",
-            width: "100%",
-            marginBottom: "0.6rem",
+            flexDirection: "column",
+            alignItems: "stretch",
+            gap: "0.65rem",
+            minWidth: 0,
+            maxWidth: "100%",
           }}
         >
-          <div className="search-bar" style={{ flex: 1, maxWidth: "100%" }}>
-            <div style={{ position: "relative", width: "100%" }}>
+          {/* ── Row 1: Search Bar + Primary Actions + View Switcher ── */}
+          <div
+            style={{
+              display: "flex",
+              gap: "0.6rem",
+              alignItems: "center",
+              flexWrap: "wrap",
+              width: "100%",
+              minWidth: 0,
+            }}
+          >
+            <div style={{ flex: "1 1 260px", minWidth: "200px", position: "relative" }}>
               <Search
-                size={18}
+                size={16}
                 style={{
                   position: "absolute",
                   left: "12px",
                   top: "50%",
                   transform: "translateY(-50%)",
-                  color: "var(--text-light)",
+                  color: "#64748b",
+                  pointerEvents: "none",
                 }}
               />
               <input
                 type="text"
                 className="form-control"
-                placeholder="Filter by GSTIN or Name..."
+                placeholder="Search by GSTIN, Company Name, PAN or Address..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 onKeyDown={(e) => {
@@ -1521,476 +1422,502 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
                     }
                   }
                 }}
-                style={{ paddingLeft: "2.6rem", width: "100%", height: "42px", fontSize: "0.95rem" }}
+                style={{
+                  paddingLeft: "2.35rem",
+                  paddingRight: searchTerm ? "2.1rem" : "0.85rem",
+                  width: "100%",
+                  height: "38px",
+                  fontSize: "0.9rem",
+                  borderRadius: "9px",
+                  background: "#f8fafc",
+                }}
               />
-            </div>
-          </div>
-          {currentUser && (
-            <div className="view-toggle" style={{ flexShrink: 0, height: "42px" }}>
-              <button
-                className={`view-toggle-btn ${viewMode === "edit" ? "active" : ""}`}
-                onClick={() => setViewMode("edit")}
-                title="Quick Edit View"
-                disabled={showRefreshPanel}
-              >
-                <Edit3 size={18} />
-              </button>
-              <button
-                className={`view-toggle-btn ${viewMode === "list" ? "active" : ""}`}
-                onClick={() => setViewMode("list")}
-                title="List View"
-                disabled={showRefreshPanel}
-              >
-                <List size={18} />
-              </button>
-              <button
-                className={`view-toggle-btn ${viewMode === "grid" ? "active" : ""}`}
-                onClick={() => setViewMode("grid")}
-                title="Card View"
-                disabled={showRefreshPanel}
-              >
-                <LayoutGrid size={18} />
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* ── Last Six GST Number Searched History (Row 2 - Just Below Search Bar) ── */}
-        {recentSearches && recentSearches.length > 0 && (
-          <div
-            className="recent-searches-row"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.55rem",
-              overflowX: "auto",
-              width: "100%",
-              padding: "0.1rem 0 0.4rem 0",
-              scrollbarWidth: "none",
-              msOverflowStyle: "none",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "4px",
-                fontSize: "0.70rem",
-                fontWeight: 800,
-                color: "#64748b",
-                textTransform: "uppercase",
-                letterSpacing: "0.5px",
-                whiteSpace: "nowrap",
-                flexShrink: 0,
-                marginRight: "2px",
-              }}
-            >
-              <History size={14} color="#7c3aed" />
-              <span>Recent:</span>
-            </div>
-
-            {recentSearches.slice(0, 6).map((item) => {
-              const isSelected = searchTerm && searchTerm.trim().toUpperCase() === item.gstin;
-              return (
+              {searchTerm && (
                 <button
-                  key={item.gstin}
                   type="button"
-                  onClick={() => {
-                    setSearchTerm(item.gstin);
-                    addRecentSearch(item.gstin, item.companyName);
-                  }}
-                  title={`Click to filter by ${item.gstin} (${item.companyName || "N/A"})`}
+                  onClick={() => setSearchTerm("")}
+                  title="Clear search"
                   style={{
+                    position: "absolute",
+                    right: "8px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    background: "none",
+                    border: "none",
+                    color: "#94a3b8",
+                    padding: "2px",
                     display: "flex",
-                    flexDirection: "column",
-                    alignItems: "flex-start",
-                    justifyContent: "center",
-                    padding: "0.35rem 0.75rem",
-                    borderRadius: "8px",
-                    border: isSelected ? "1.5px solid #7c3aed" : "1px solid #e2e8f0",
-                    background: isSelected ? "#f5f3ff" : "#ffffff",
-                    cursor: "pointer",
-                    textAlign: "left",
-                    flexShrink: 0,
-                    minWidth: "150px",
-                    maxWidth: "205px",
-                    boxShadow: "0 1px 2px rgba(0,0,0,0.03)",
-                    transition: "all 0.15s ease",
-                    lineHeight: 1.15,
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!isSelected) {
-                      e.currentTarget.style.borderColor = "#c4b5fd";
-                      e.currentTarget.style.background = "#faf5ff";
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!isSelected) {
-                      e.currentTarget.style.borderColor = "#e2e8f0";
-                      e.currentTarget.style.background = "#ffffff";
-                    }
+                    alignItems: "center",
                   }}
                 >
-                  {/* GST number in large text size font type */}
-                  <span
-                    style={{
-                      fontSize: "0.84rem",
-                      fontWeight: 800,
-                      color: isSelected ? "#7c3aed" : "#0f172a",
-                      letterSpacing: "0.3px",
-                      fontFamily: "monospace, monospace",
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      width: "100%",
-                    }}
-                  >
-                    {item.gstin}
-                  </span>
-                  {/* Subtext: Company name */}
-                  <span
-                    style={{
-                      fontSize: "0.68rem",
-                      fontWeight: 600,
-                      color: "#64748b",
-                      whiteSpace: "nowrap",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      width: "100%",
-                      marginTop: "1px",
-                    }}
-                  >
-                    {item.companyName || "N/A"}
-                  </span>
+                  <X size={15} />
                 </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
-      )}
+              )}
+            </div>
 
-      <div style={{ marginTop: "1rem" }}>
-        {/* Filters Section */}
-        {currentUser && (
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.8rem",
-            marginBottom: "1.5rem",
-          }}
-        >
+            <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  setShowFetchModal(true);
+                  setFetchError("");
+                  setNewGstInput("");
+                }}
+                style={{
+                  height: "38px",
+                  padding: "0 0.9rem",
+                  fontSize: "0.84rem",
+                  fontWeight: 600,
+                  borderRadius: "9px",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                <Plus size={16} /> Fetch New GST
+              </button>
+              <button
+                className="btn btn-secondary"
+                onClick={handleExportExcel}
+                disabled={isExporting}
+                style={{
+                  height: "38px",
+                  padding: "0 0.8rem",
+                  fontSize: "0.82rem",
+                  fontWeight: 600,
+                  borderRadius: "9px",
+                  whiteSpace: "nowrap",
+                  borderColor: "#86efac",
+                  color: "#047857",
+                  background: "#ecfdf5",
+                  opacity: isExporting ? 0.7 : 1,
+                }}
+              >
+                <Download size={15} /> {isExporting ? "Exporting..." : "Export Excel"}
+              </button>
+              <div className="view-toggle" style={{ flexShrink: 0, height: "38px", borderRadius: "9px" }}>
+                <button
+                  className={`view-toggle-btn ${viewMode === "edit" ? "active" : ""}`}
+                  onClick={() => setViewMode("edit")}
+                  title="Quick Edit View"
+                  disabled={showRefreshPanel}
+                >
+                  <Edit3 size={16} />
+                </button>
+                <button
+                  className={`view-toggle-btn ${viewMode === "list" ? "active" : ""}`}
+                  onClick={() => setViewMode("list")}
+                  title="List View"
+                  disabled={showRefreshPanel}
+                >
+                  <List size={16} />
+                </button>
+                <button
+                  className={`view-toggle-btn ${viewMode === "grid" ? "active" : ""}`}
+                  onClick={() => setViewMode("grid")}
+                  title="Card View"
+                  disabled={showRefreshPanel}
+                >
+                  <LayoutGrid size={16} />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* ── Row 2: Compact Utilities & Admin Workspace Views ── */}
           <div
             style={{
               display: "flex",
-              gap: "1rem",
-              flexWrap: "wrap",
               alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.5rem",
+              flexWrap: "wrap",
+              paddingTop: "0.55rem",
+              borderTop: "1px solid #f1f5f9",
             }}
           >
-            <span
-              style={{
-                fontSize: "0.85rem",
-                fontWeight: 600,
-                color: "var(--text-light)",
-                minWidth: "70px",
-              }}
-            >
-              By Score:
-            </span>
-            <button
-              onClick={() => setScoreFilter("all")}
-              className={`btn ${scoreFilter === "all" ? "btn-primary" : "btn-secondary"}`}
-              style={{ padding: "0.4rem 0.8rem", fontSize: "0.85rem" }}
-            >
-              All
-            </button>
-            <button
-              onClick={() =>
-                setScoreFilter(scoreFilter === "watch" ? "all" : "watch")
-              }
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                padding: "0.4rem 0.8rem",
-                borderRadius: "8px",
-                cursor: "pointer",
-                border:
-                  scoreFilter === "watch"
-                    ? "2px solid var(--danger-color)"
-                    : "1px solid var(--border-color)",
-                backgroundColor:
-                  scoreFilter === "watch" ? "rgba(239, 68, 68, 0.1)" : "white",
-                fontSize: "0.85rem",
-                fontWeight: 600,
-                transition: "all 0.2s",
-              }}
-            >
-              <span
+            <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+              <button
+                className="btn btn-secondary"
+                onClick={handleRecalculateAll}
+                disabled={loading}
                 style={{
-                  width: "10px",
-                  height: "10px",
-                  borderRadius: "50%",
-                  backgroundColor: "var(--danger-color)",
+                  height: "31px",
+                  padding: "0 0.75rem",
+                  fontSize: "0.78rem",
+                  fontWeight: 600,
+                  borderRadius: "7px",
+                  whiteSpace: "nowrap",
+                  borderColor: "#cbd5e1",
+                  color: "#334155",
+                  background: "#ffffff",
                 }}
-              ></span>
-              <span>{">"}30 Under WatchList</span>
-            </button>
-            <button
-              onClick={() =>
-                setScoreFilter(scoreFilter === "okay" ? "all" : "okay")
-              }
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                padding: "0.4rem 0.8rem",
-                borderRadius: "8px",
-                cursor: "pointer",
-                border:
-                  scoreFilter === "okay"
-                    ? "2px solid var(--warning-color)"
-                    : "1px solid var(--border-color)",
-                backgroundColor:
-                  scoreFilter === "okay" ? "rgba(234, 179, 8, 0.1)" : "white",
-                fontSize: "0.85rem",
-                fontWeight: 600,
-                transition: "all 0.2s",
-              }}
-            >
-              <span
-                style={{
-                  width: "10px",
-                  height: "10px",
-                  borderRadius: "50%",
-                  backgroundColor: "var(--warning-color)",
-                }}
-              ></span>
-              <span>20-30 Okay</span>
-            </button>
-            <button
-              onClick={() =>
-                setScoreFilter(scoreFilter === "good" ? "all" : "good")
-              }
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                padding: "0.4rem 0.8rem",
-                borderRadius: "8px",
-                cursor: "pointer",
-                border:
-                  scoreFilter === "good"
-                    ? "2px solid var(--success-color)"
-                    : "1px solid var(--border-color)",
-                backgroundColor:
-                  scoreFilter === "good" ? "rgba(34, 197, 94, 0.1)" : "white",
-                fontSize: "0.85rem",
-                fontWeight: 600,
-                transition: "all 0.2s",
-              }}
-            >
-              <span
-                style={{
-                  width: "10px",
-                  height: "10px",
-                  borderRadius: "50%",
-                  backgroundColor: "var(--success-color)",
-                }}
-              ></span>
-              <span>{"<"}20 Good</span>
-            </button>
-          </div>
+              >
+                <RefreshCw size={14} className={loading ? "spin" : ""} /> Recalculate All
+              </button>
+              {currentUser?.role === "super_admin" && (
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    if (!showRefreshPanel) {
+                      setViewMode("list");
+                      setSelectedGstins(new Set());
+                      setRefreshResult(null);
+                    }
+                    setShowRefreshPanel((p) => !p);
+                  }}
+                  style={{
+                    height: "31px",
+                    padding: "0 0.75rem",
+                    fontSize: "0.78rem",
+                    fontWeight: 600,
+                    borderRadius: "7px",
+                    whiteSpace: "nowrap",
+                    borderColor: showRefreshPanel ? "#2563eb" : "#bfdbfe",
+                    color: "#1d4ed8",
+                    background: showRefreshPanel ? "#dbeafe" : "#eff6ff",
+                  }}
+                >
+                  <CloudDownload size={14} /> {showRefreshPanel ? "Cancel Refresh" : "Refresh from API"}
+                </button>
+              )}
+            </div>
 
-          {/* Turnover Filter Row */}
-          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-light)', minWidth: '70px' }}>
-              By Turnover:
-            </span>
-            <button
-              onClick={() => setTurnoverFilter("all")}
-              className={`btn ${turnoverFilter === "all" ? "btn-primary" : "btn-secondary"}`}
-              style={{ padding: "0.4rem 0.8rem", fontSize: "0.85rem" }}
-            >
-              All
-            </button>
-            <button
-              onClick={() => setTurnoverFilter(turnoverFilter === "below3" ? "all" : "below3")}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.5rem',
-                padding: '0.4rem 0.9rem',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                border: turnoverFilter === "below3" ? '2px solid #7c3aed' : '1px solid var(--border-color)',
-                backgroundColor: turnoverFilter === "below3" ? 'rgba(124, 58, 237, 0.1)' : 'white',
-                color: turnoverFilter === "below3" ? '#7c3aed' : 'var(--text-color)',
-                fontSize: '0.85rem',
-                fontWeight: 600,
-                transition: 'all 0.2s',
-              }}
-            >
-              <span style={{ fontSize: '0.95rem' }}>₹</span>
-              Below 3 Cr
-            </button>
-            {turnoverFilter === "below3" && (
-              <span style={{ fontSize: '0.8rem', color: 'var(--text-light)', marginLeft: '0.5rem' }}>
-                Showing <strong>{processedList.length}</strong> vendors with turnover ≤ 3 Cr (sorted ascending)
-              </span>
+            {currentUser?.role === "super_admin" && (
+              <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                {[
+                  { label: "New Vendors", icon: Users, color: "#0284c7", bg: "#e0f2fe", border: "#bae6fd", onClick: () => setShowNewVendors(true) },
+                  { label: "GSTR-7 Master", icon: ShieldCheck, color: "#6d28d9", bg: "#f3e8ff", border: "#ddd6fe", onClick: () => onOpenGstr7() },
+                  { label: "Master View", icon: Table2, color: "#0f766e", bg: "#ccfbf1", border: "#99f6e4", onClick: () => navigate("/grc/master-view") },
+                ].map(({ label, icon: IconComp, color, bg, border, onClick }) => (
+                  <button
+                    key={label}
+                    onClick={onClick}
+                    className="btn"
+                    style={{
+                      height: "31px",
+                      padding: "0 0.75rem",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      borderRadius: "7px",
+                      whiteSpace: "nowrap",
+                      background: bg,
+                      color,
+                      border: `1px solid ${border}`,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                    }}
+                  >
+                    <IconComp size={14} /> {label}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
 
-          {/* Sort By Row */}
-          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-light)', minWidth: '70px' }}>
-              Sort By:
-            </span>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="form-control"
-              style={{
-                width: 'auto',
-                minWidth: '220px',
-                padding: '0.35rem 0.75rem',
-                fontSize: '0.85rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                borderRadius: '8px',
-                border: '1px solid var(--border-color)',
-                backgroundColor: '#ffffff',
-                color: 'var(--text-color)',
-              }}
-            >
-              <option value="latest">✨ Latest Added (Newest First)</option>
-              <option value="oldest">⏳ Oldest Added First</option>
-              <option value="score_desc">📈 GRC Score (High to Low)</option>
-              <option value="score_asc">📉 GRC Score (Low to High)</option>
-              <option value="name_asc">🔤 Company Name (A to Z)</option>
-            </select>
-            {sortBy === 'latest' && (
-              <span style={{ fontSize: '0.8rem', color: '#16a34a', fontWeight: 600 }}>
-                • Showing newly added records first
-              </span>
-            )}
+          {/* ── Row 3: Organized Segmented Filter & Sort Bar ── */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: "0.55rem 0.9rem",
+              padding: "0.55rem 0.75rem",
+              background: "#f8fafc",
+              border: "1px solid #e2e8f0",
+              borderRadius: "9px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.55rem 0.95rem" }}>
+              {/* Score Segmented Filter */}
+              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
+                  SCORE
+                </span>
+                <div style={{ display: "inline-flex", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
+                  {[
+                    { id: "all", label: "All", activeBg: "#00bfff", activeColor: "#ffffff" },
+                    { id: "watch", label: ">30 Watch", dot: "var(--danger-color)", activeBg: "#fee2e2", activeColor: "#b91c1c" },
+                    { id: "okay", label: "20–30 Okay", dot: "var(--warning-color)", activeBg: "#fef3c7", activeColor: "#92400e" },
+                    { id: "good", label: "<20 Good", dot: "var(--success-color)", activeBg: "#dcfce7", activeColor: "#15803d" },
+                  ].map((opt) => {
+                    const active = scoreFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setScoreFilter(opt.id !== "all" && active ? "all" : opt.id)}
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "0.35rem",
+                          padding: "0.25rem 0.55rem",
+                          borderRadius: "6px",
+                          border: "none",
+                          background: active ? opt.activeBg : "transparent",
+                          color: active ? opt.activeColor : "#475569",
+                          fontSize: "0.76rem",
+                          fontWeight: 600,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {opt.dot && (
+                          <span style={{ width: "7px", height: "7px", borderRadius: "50%", backgroundColor: opt.dot, flexShrink: 0 }} />
+                        )}
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Turnover Segmented Filter */}
+              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
+                  TURNOVER
+                </span>
+                <div style={{ display: "inline-flex", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
+                  {[
+                    { id: "all", label: "All", activeBg: "#00bfff", activeColor: "#ffffff" },
+                    { id: "below3", label: "₹ ≤ 3 Cr", activeBg: "#ede9fe", activeColor: "#6d28d9" },
+                  ].map((opt) => {
+                    const active = turnoverFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setTurnoverFilter(opt.id !== "all" && active ? "all" : opt.id)}
+                        style={{
+                          padding: "0.25rem 0.55rem",
+                          borderRadius: "6px",
+                          border: "none",
+                          background: active ? opt.activeBg : "transparent",
+                          color: active ? opt.activeColor : "#475569",
+                          fontSize: "0.76rem",
+                          fontWeight: 600,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Source Segmented Filter */}
+              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
+                  SOURCE
+                </span>
+                <div style={{ display: "inline-flex", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
+                  {[
+                    { id: "all", label: "All", activeBg: "#00bfff", activeColor: "#ffffff" },
+                    { id: "api", label: "API", activeBg: "#dbeafe", activeColor: "#1e40af" },
+                    { id: "manual", label: "Manual", activeBg: "#ffedd5", activeColor: "#9a3412" },
+                    { id: "error", label: "Errors", activeBg: "#fee2e2", activeColor: "#b91c1c" },
+                  ].map((opt) => {
+                    const active = sourceFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSourceFilter(opt.id !== "all" && active ? "all" : opt.id)}
+                        style={{
+                          padding: "0.25rem 0.55rem",
+                          borderRadius: "6px",
+                          border: "none",
+                          background: active ? opt.activeBg : "transparent",
+                          color: active ? opt.activeColor : "#475569",
+                          fontSize: "0.76rem",
+                          fontWeight: 600,
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Active Summary + Reset + Sort */}
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginLeft: "auto" }}>
+              {(searchTerm.trim() || scoreFilter !== "all" || turnoverFilter !== "all" || sourceFilter !== "all") && (
+                <>
+                  <span
+                    style={{
+                      fontSize: "0.74rem",
+                      fontWeight: 600,
+                      color: "#475569",
+                      background: "#e2e8f0",
+                      padding: "0.2rem 0.55rem",
+                      borderRadius: "999px",
+                    }}
+                  >
+                    {processedList.length} found
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm("");
+                      setScoreFilter("all");
+                      setTurnoverFilter("all");
+                      setSourceFilter("all");
+                    }}
+                    style={{
+                      fontSize: "0.74rem",
+                      fontWeight: 600,
+                      color: "#ef4444",
+                      background: "#fef2f2",
+                      border: "1px solid #fecaca",
+                      borderRadius: "6px",
+                      padding: "0.22rem 0.5rem",
+                    }}
+                  >
+                    Reset
+                  </button>
+                </>
+              )}
+              <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+                <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
+                  SORT
+                </span>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  className="form-control"
+                  style={{
+                    width: "auto",
+                    minWidth: "175px",
+                    height: "30px",
+                    padding: "0.15rem 0.6rem",
+                    fontSize: "0.78rem",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    borderRadius: "7px",
+                    border: "1px solid #e2e8f0",
+                    backgroundColor: "#ffffff",
+                    color: "var(--text-dark)",
+                  }}
+                >
+                  <option value="latest">✨ Latest Added (Newest)</option>
+                  <option value="oldest">⏳ Oldest Added</option>
+                  <option value="score_desc">📈 Score: High → Low</option>
+                  <option value="score_asc">📉 Score: Low → High</option>
+                  <option value="name_asc">🔤 Name: A → Z</option>
+                </select>
+              </div>
+            </div>
           </div>
 
-          {currentUser && (
+          {/* ── Row 4: Compact Recent Searches Strip ── */}
+          {recentSearches && recentSearches.length > 0 && (
             <div
+              className="recent-searches-row"
               style={{
                 display: "flex",
-                gap: "1rem",
-                flexWrap: "wrap",
                 alignItems: "center",
+                gap: "0.45rem",
+                overflowX: "auto",
+                width: "100%",
+                minWidth: 0,
+                paddingTop: "0.45rem",
+                borderTop: "1px solid #f1f5f9",
+                scrollbarWidth: "none",
+                msOverflowStyle: "none",
               }}
             >
-              <span
-                style={{
-                  fontSize: "0.85rem",
-                  fontWeight: 600,
-                  color: "var(--text-light)",
-                  minWidth: "70px",
-                }}
-              >
-                By Source:
-              </span>
-              <button
-                onClick={() => setSourceFilter("all")}
-                className={`btn ${sourceFilter === "all" ? "btn-primary" : "btn-secondary"}`}
-                style={{ padding: "0.4rem 0.8rem", fontSize: "0.85rem" }}
-              >
-                All
-              </button>
-              <button
-                onClick={() =>
-                  setSourceFilter(sourceFilter === "api" ? "all" : "api")
-                }
-                style={{
-                  padding: "0.4rem 0.8rem",
-                  borderRadius: "8px",
-                  cursor: "pointer",
-                  border:
-                    sourceFilter === "api"
-                      ? "2px solid #1e40af"
-                      : "1px solid var(--border-color)",
-                  backgroundColor: sourceFilter === "api" ? "#eff6ff" : "white",
-                  color:
-                    sourceFilter === "api" ? "#1e40af" : "var(--text-color)",
-                  fontSize: "0.85rem",
-                  fontWeight: 600,
-                  transition: "all 0.2s",
-                }}
-              >
-                API (Success)
-              </button>
-              <button
-                onClick={() =>
-                  setSourceFilter(sourceFilter === "manual" ? "all" : "manual")
-                }
-                style={{
-                  padding: "0.4rem 0.8rem",
-                  borderRadius: "8px",
-                  cursor: "pointer",
-                  border:
-                    sourceFilter === "manual"
-                      ? "2px solid #b45309"
-                      : "1px solid var(--border-color)",
-                  backgroundColor:
-                    sourceFilter === "manual" ? "#fff7ed" : "white",
-                  color:
-                    sourceFilter === "manual" ? "#b45309" : "var(--text-color)",
-                  fontSize: "0.85rem",
-                  fontWeight: 600,
-                  transition: "all 0.2s",
-                }}
-              >
-                Manual Entries
-              </button>
-              <button
-                onClick={() =>
-                  setSourceFilter(sourceFilter === "error" ? "all" : "error")
-                }
+              <div
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  gap: "0.3rem",
-                  padding: "0.4rem 0.8rem",
-                  borderRadius: "8px",
-                  cursor: "pointer",
-                  border:
-                    sourceFilter === "error"
-                      ? "2px solid #b91c1c"
-                      : "1px solid var(--border-color)",
-                  backgroundColor:
-                    sourceFilter === "error" ? "#fef2f2" : "white",
-                  color:
-                    sourceFilter === "error" ? "#b91c1c" : "var(--text-color)",
-                  fontSize: "0.85rem",
-                  fontWeight: 600,
-                  transition: "all 0.2s",
+                  gap: "4px",
+                  fontSize: "0.68rem",
+                  fontWeight: 800,
+                  color: "#64748b",
+                  textTransform: "uppercase",
+                  letterSpacing: "0.5px",
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
                 }}
               >
-                API Errors
-              </button>
+                <History size={13} color="#7c3aed" />
+                <span>Recent</span>
+              </div>
 
-              {(scoreFilter !== "all" || sourceFilter !== "all") && (
-                <span
-                  style={{
-                    fontSize: "0.8rem",
-                    color: "var(--text-light)",
-                    marginLeft: "0.5rem",
-                  }}
-                >
-                  Filtering: <strong>{processedList.length}</strong> items found
-                </span>
-              )}
+              {recentSearches.slice(0, 6).map((item) => {
+                const isSelected = searchTerm && searchTerm.trim().toUpperCase() === item.gstin;
+                return (
+                  <button
+                    key={item.gstin}
+                    type="button"
+                    onClick={() => {
+                      setSearchTerm(item.gstin);
+                      addRecentSearch(item.gstin, item.companyName);
+                    }}
+                    title={`Filter by ${item.gstin} (${item.companyName || "N/A"})`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.4rem",
+                      padding: "0.26rem 0.6rem",
+                      borderRadius: "7px",
+                      border: isSelected ? "1.5px solid #7c3aed" : "1px solid #e2e8f0",
+                      background: isSelected ? "#f5f3ff" : "#f8fafc",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      flexShrink: 0,
+                      maxWidth: "230px",
+                      transition: "all 0.15s ease",
+                    }}
+                    onMouseEnter={(e) => {
+                      if (!isSelected) {
+                        e.currentTarget.style.borderColor = "#c4b5fd";
+                        e.currentTarget.style.background = "#faf5ff";
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      if (!isSelected) {
+                        e.currentTarget.style.borderColor = "#e2e8f0";
+                        e.currentTarget.style.background = "#f8fafc";
+                      }
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: "0.75rem",
+                        fontWeight: 700,
+                        color: isSelected ? "#7c3aed" : "#0f172a",
+                        fontFamily: "monospace, monospace",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {item.gstin}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: "0.67rem",
+                        fontWeight: 500,
+                        color: "#64748b",
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        maxWidth: "105px",
+                      }}
+                    >
+                      {item.companyName || "N/A"}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
-        )}
+      )}
+
+      <div style={{ marginTop: "0.5rem" }}>
 
         {/* Admin Refresh — sticky action bar */}
         {showRefreshPanel && currentUser?.role === "super_admin" && (

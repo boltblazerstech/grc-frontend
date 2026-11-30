@@ -96,9 +96,10 @@ const Navbar = ({ onRecalculateAll, isRecalculating, currentUser, onLogout, show
 
             <nav style={{
                 position: 'sticky', top: 0, zIndex: 100,
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                padding: '0 1.5rem',
-                height: '58px',
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap',
+                padding: '0.45rem 1.25rem',
+                minHeight: '58px',
+                gap: '0.5rem',
                 background: scrolled
                     ? 'rgba(255,255,255,0.92)'
                     : 'rgba(255,255,255,0.97)',
@@ -128,7 +129,7 @@ const Navbar = ({ onRecalculateAll, isRecalculating, currentUser, onLogout, show
                 </div>
 
                 {/* Actions */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                     {currentUser ? (
                         <>
                             {/* All Vendors (One Report) Navigation Button */}
