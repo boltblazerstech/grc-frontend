@@ -752,10 +752,15 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
 
   useEffect(() => {
     fetchDashboardData();
-    // If logged out, force grid view and reset auth-only filters
+    // If logged out, force grid view and reset search & filters (controls are hidden until login)
     if (!currentUser) {
       setViewMode("grid");
-      setSourceFilter((prev) => (prev === "api" ? "all" : prev));
+      setCurrentPage(1);
+      setSearchTerm("");
+      setScoreFilter("all");
+      setTurnoverFilter("all");
+      setSourceFilter("all");
+      setSortBy("latest");
     }
   }, [forceRefreshFlag, currentUser]);
 
@@ -1356,6 +1361,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
         </div>
       )}
 
+      {currentUser && (
       <div
         className="dashboard-header card"
         style={{ padding: "0.6rem 1rem", marginBottom: "1rem" }}
@@ -1662,9 +1668,11 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
           </div>
         )}
       </div>
+      )}
 
       <div style={{ marginTop: "1rem" }}>
         {/* Filters Section */}
+        {currentUser && (
         <div
           style={{
             display: "flex",
@@ -1982,6 +1990,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
             </div>
           )}
         </div>
+        )}
 
         {/* Admin Refresh — sticky action bar */}
         {showRefreshPanel && currentUser?.role === "super_admin" && (
@@ -2898,7 +2907,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
           </div>
         )}
 
-        {totalPages > 1 && (
+        {currentUser && totalPages > 1 && (
           <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: "1rem", marginTop: "2rem", padding: "1rem" }}>
             <button 
               className="btn btn-secondary btn-sm"
