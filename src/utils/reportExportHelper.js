@@ -525,11 +525,11 @@ export const exportReportToPdf = async ({
 
     // GSTR1 cell
     let gstr1Display = `${v.gstr1Val}`;
-    if (v.gstr1Months) gstr1Display += `  ${v.gstr1Months}`;
+    if (v.gstr1Months) gstr1Display += `\n${v.gstr1Months}`;
 
     // GSTR3B cell
     let gstr3bDisplay = (v.isGstr3bMissing || v.gstr3bVal === null || v.gstr3bVal === undefined || v.gstr3bVal === 'N/A') ? 'N/A' : `${v.gstr3bVal}`;
-    if (!v.isGstr3bMissing && v.gstr3bVal !== 'N/A' && v.gstr3bMonths) gstr3bDisplay += `  ${v.gstr3bMonths}`;
+    if (!v.isGstr3bMissing && v.gstr3bVal !== 'N/A' && v.gstr3bMonths) gstr3bDisplay += `\n${v.gstr3bMonths}`;
 
     return [
       idx + 1,
@@ -1284,7 +1284,7 @@ export const exportReportToDocx = async ({
       new TextRun({ text: `${v.gstr1Val}`, bold: true, color: rowTextColor, size: 17 })
     ];
     if (v.gstr1Months) {
-      gstr1Children.push(new TextRun({ text: `  ${v.gstr1Months}`, bold: true, color: isRowRed ? 'FFFFFF' : 'DC2626', size: 16 }));
+      gstr1Children.push(new TextRun({ text: v.gstr1Months, break: 1, bold: true, color: isRowRed ? 'FFFFFF' : 'DC2626', size: 15 }));
     }
 
     // GSTR3B Cell formatted (Centered in cell)
@@ -1292,7 +1292,7 @@ export const exportReportToDocx = async ({
       new TextRun({ text: 'N/A', bold: true, color: rowTextColor, size: 17 })
     ] : [
       new TextRun({ text: `${v.gstr3bVal}`, bold: true, color: rowTextColor, size: 17 }),
-      ...(v.gstr3bMonths ? [new TextRun({ text: `  ${v.gstr3bMonths}`, bold: true, color: isRowRed ? 'FFFFFF' : 'DC2626', size: 16 })] : [])
+      ...(v.gstr3bMonths ? [new TextRun({ text: v.gstr3bMonths, break: 1, bold: true, color: isRowRed ? 'FFFFFF' : 'DC2626', size: 15 })] : [])
     ];
 
     const cellMargins = { top: 90, bottom: 90, left: 60, right: 60 };
