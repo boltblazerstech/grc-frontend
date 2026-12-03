@@ -18,6 +18,7 @@ import {
   ShadingType,
   VerticalAlign
 } from 'docx';
+import { checkMonthMatch } from './filingHistory.js';
 
 // Default template texts matching the official Vendor Assessment Report format
 export const getDefaultTemplate = () => {
@@ -170,6 +171,48 @@ const hexToRgb = (hex) => {
     g: (bigint >> 8) & 255,
     b: bigint & 255
   };
+};
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const EXEC_SUMMARY_EMPTY_MESSAGE = 'No vendors identified with GSTR-3B delay greater than 3 or in the last 2 months';
+
+/**
+ * Returns the last two completed calendar months before referenceDate
+ * formatted for matching against GST delayed month strings.
+ */
+export const getLastTwoCompletedMonths = (referenceDate = new Date()) => {
+  const curYear = referenceDate.getFullYear();
+  const curMonth = referenceDate.getMonth();
+
+  // Ongoing month GSTR-3B filings are not due yet, so evaluate the two prior completed months.
+  return [2, 1].map((offset) => {
+    const d = new Date(curYear, curMonth - offset, 1);
+    const y = d.getFullYear();
+    const mIdx = d.getMonth();
+    return {
+      name: MONTH_NAMES[mIdx],
+      year: y,
+      monthIndex: mIdx,
+      isCurrentYear: y === curYear
+    };
+  });
+};
+
+/**
+ * Filters vendors for Executive Summary inclusion:
+ * GSTR-3B delayed count > 3 OR any GSTR-3B delay within the last 2 completed months.
+ */
+export const getExecutiveSummaryRiskyVendors = (vendors = [], referenceDate = new Date()) => {
+  const lastTwoMonths = getLastTwoCompletedMonths(referenceDate);
+
+  return vendors.filter((v) => {
+    if (!v) return false;
+    const n = typeof v.gstr3bVal === 'number' ? v.gstr3bVal : parseInt(v.gstr3bVal, 10);
+    if (!isNaN(n) && n > 3) return true;
+
+    if (!v.gstr3bMonths) return false;
+    return lastTwoMonths.some((monthObj) => checkMonthMatch(v.gstr3bMonths, monthObj));
+  });
 };
 
 // ── EXPORT TO PDF ────────────────────────────────────────────────────────────
@@ -361,11 +404,8 @@ export const exportReportToPdf = async ({
   doc.text('Summary :', 40, execY);
   execY += 10;
 
-  // Filter risky vendors with GSTR-3B delay > 2
-  const gstr3bRiskyVendors = vendors.filter(v => {
-    const n = typeof v.gstr3bVal === 'number' ? v.gstr3bVal : parseInt(v.gstr3bVal, 10);
-    return !isNaN(n) && n > 2;
-  });
+  // Filter risky vendors: GSTR-3B delay > 3 or delayed in last 2 completed months
+  const gstr3bRiskyVendors = getExecutiveSummaryRiskyVendors(vendors);
 
   const summaryHeaders = ['S.No', 'Supplier Name', 'Number of times GSTR-3B filing delay', 'Month'];
   const summaryRows = gstr3bRiskyVendors.length > 0
@@ -383,7 +423,7 @@ export const exportReportToPdf = async ({
         ];
       })
     : [
-        ['—', 'No vendors identified with GSTR-3B delay greater than 2', '—', '—']
+        ['—', EXEC_SUMMARY_EMPTY_MESSAGE, '—', '—']
       ];
 
   autoTable(doc, {
@@ -894,10 +934,7 @@ export const exportReportToDocx = async ({
   ];
 
   // ── Section 2: Executive Summary (GSTR-3B Risky Vendors & Recommended Actions) ──
-  const gstr3bRiskyVendors = vendors.filter(v => {
-    const n = typeof v.gstr3bVal === 'number' ? v.gstr3bVal : parseInt(v.gstr3bVal, 10);
-    return !isNaN(n) && n > 2;
-  });
+  const gstr3bRiskyVendors = getExecutiveSummaryRiskyVendors(vendors);
 
   const execSummaryHeaders = ['S.No', 'Supplier Name', 'Number of times GSTR-3B filing delay', 'Month'];
   const execSummaryHeaderRow = new TableRow({
@@ -1005,7 +1042,7 @@ export const exportReportToDocx = async ({
               children: [
                 new Paragraph({
                   alignment: AlignmentType.LEFT,
-                  children: [new TextRun({ text: 'No vendors identified with GSTR-3B delay greater than 2', italics: true, size: 17, color: '64748B' })]
+                  children: [new TextRun({ text: EXEC_SUMMARY_EMPTY_MESSAGE, italics: true, size: 17, color: '64748B' })]
                 })
               ]
             }),

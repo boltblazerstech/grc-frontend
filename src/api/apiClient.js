@@ -574,10 +574,14 @@ export const apiClient = {
         return response.json();
     },
 
-    // ── MSME Endpoints (DB-First + 54/day RPACPC cap) ─────────────────────
+    // ── MSME Endpoints (DB-First + 50/day RPACPC cap) ─────────────────────
 
-    async getMsmeByGstin(gstin) {
-        const response = await fetch(`${_BACKEND}/api/v1/msme/${gstin}`);
+    async getMsmeByGstin(gstin, { manual = false, forceRefresh = false } = {}) {
+        const params = new URLSearchParams();
+        if (manual) params.set('manual', 'true');
+        if (forceRefresh) params.set('forceRefresh', 'true');
+        const qs = params.toString();
+        const response = await fetch(`${_BACKEND}/api/v1/msme/${gstin}${qs ? `?${qs}` : ''}`);
         const data = await response.json().catch(() => null);
         if (!response.ok) {
             const err = new Error(data?.message || 'Failed to fetch MSME details');
@@ -588,8 +592,8 @@ export const apiClient = {
         return data;
     },
 
-    async refreshMsmeByGstin(gstin) {
-        const response = await fetch(`${_BACKEND}/api/v1/msme/refresh/${gstin}`, {
+    async refreshMsmeByGstin(gstin, forceRefresh = false) {
+        const response = await fetch(`${_BACKEND}/api/v1/msme/refresh/${gstin}?forceRefresh=${Boolean(forceRefresh)}`, {
             method: 'POST'
         });
         const data = await response.json().catch(() => null);
