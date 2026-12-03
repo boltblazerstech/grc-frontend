@@ -291,8 +291,10 @@ const GstCard = ({ gst, onClick, isNew, isFirstFetch, thresholds, isStandalone }
         setMsmeLoading(true);
         setMsmeActionMsg(null);
         try {
-            // Manual click uses the manual refresh endpoint (DB-first, bypasses 50/day automated quota).
-            const res = await apiClient.refreshMsmeByGstin(gst.gstin, false);
+            // Manual click uses the manual refresh endpoint (bypasses auto cap).
+            // Unchecked cards check DB first (forceRefresh=false); already-checked cards force a fresh RPACPC fetch.
+            const shouldForceRefresh = isMsmeRegistered || isMsmeNotRegistered;
+            const res = await apiClient.refreshMsmeByGstin(gst.gstin, shouldForceRefresh);
             setMsmeOverride(res);
             if (res?.source === 'BLOCKED_LIMIT' || res?.source === 'API_ERROR') {
                 setMsmeActionMsg(res.message);
@@ -734,11 +736,13 @@ const GstCard = ({ gst, onClick, isNew, isFirstFetch, thresholds, isStandalone }
                         </div>
                     )}
 
-                    {!isMsmeRegistered && !isMsmeNotRegistered && !isStandalone && isSuperAdmin && (
+                    {!isStandalone && isSuperAdmin && (
                         <button
                             onClick={handleCheckMsme}
                             disabled={msmeLoading}
-                            title="Fetch MSME status (Database-First; manual check bypasses 50/day auto quota)"
+                            title={isMsmeRegistered || isMsmeNotRegistered
+                                ? 'Refresh MSME status manually from RPACPC'
+                                : 'Check MSME status manually (Database-First, bypasses auto quota)'}
                             style={{
                                 marginLeft: 'auto',
                                 display: 'inline-flex',
