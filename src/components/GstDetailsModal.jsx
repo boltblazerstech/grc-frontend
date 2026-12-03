@@ -60,15 +60,19 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
         setTimeout(() => setCopiedPan(false), 2000);
     };
 
+    const reloadCurrentDetails = () => (
+        isAdmin
+            ? apiClient.getGstDetailsAdmin(gst.gstin)
+            : apiClient.getDetailByGstin(gst.gstin)
+    );
+
     // Fetch full data and rule config on mount
     useEffect(() => {
         const loadFullData = async () => {
             setLoading(true);
             try {
                 // Admin gets mobile/email via admin endpoint
-                const fullGst = isAdmin
-                    ? await apiClient.getGstDetailsAdmin(gst.gstin)
-                    : await apiClient.getDetailByGstin(gst.gstin);
+                const fullGst = await reloadCurrentDetails();
                 setFormData(fullGst);
 
                 const configList = await apiClient.getRuleConfig();
@@ -117,8 +121,8 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
                 gstType: formData.gstType,
                 registrationDate: formData.registrationDate,
                 aggregateTurnover: formData.aggregateTurnover,
-                delayCountGstr1: parseInt(formData.delayCountGstr1),
-                delayCountGstr3b: parseInt(formData.delayCountGstr3b),
+                delayCountGstr1: parseInt(formData.delayCountGstr1, 10),
+                delayCountGstr3b: parseInt(formData.delayCountGstr3b, 10),
                 updatedBy: currentUser?.name || null,
                 ...(isAdmin && {
                     mobile: formData.mobile || null,
@@ -128,9 +132,8 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
                 }),
             };
             await apiClient.updateDetails(gst.gstin, payload);
-            const updated = isAdmin
-                ? await apiClient.getGstDetailsAdmin(gst.gstin)
-                : await apiClient.getDetailByGstin(gst.gstin);
+            const updated = await reloadCurrentDetails();
+            setFormData(updated);
             onUpdate(updated);
             setIsEditing(false);
         } catch (err) {
@@ -141,13 +144,16 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
     };
 
     const handleRecalculate = async () => {
+        if (isEditing) {
+            await handleSave();
+            return;
+        }
         setLoading(true);
         setError('');
         try {
-            await apiClient.calculateScore(gst.gstin);
-            const updated = isAdmin
-                ? await apiClient.getGstDetailsAdmin(gst.gstin)
-                : await apiClient.getDetailByGstin(gst.gstin);
+            await apiClient.recalculateDetail(gst.gstin);
+            const updated = await reloadCurrentDetails();
+            setFormData(updated);
             onUpdate(updated);
         } catch (err) {
             setError(err.message || 'Failed to recalculate score');
@@ -258,20 +264,29 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
                     <div className="card" style={{ padding: '1rem', marginBottom: '1.5rem' }}>
                         <h3 style={{ marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>GRC Score</h3>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <span className={`score-badge ${getScoreColor(gst.grcScore, thresholds)}`} style={{ fontSize: '2rem', minWidth: '80px' }}>
-                                {gst.grcScore !== null && gst.grcScore !== undefined ? gst.grcScore : 'N/A'}
-                            </span>
-                            <div style={{ textAlign: 'right' }}>
-                                {gst.updatedBy && <div style={{ fontSize: '0.9rem', color: 'var(--primary-color)', fontWeight: 500 }}>Updated By: {gst.updatedBy}</div>}
-                                <div style={{ fontSize: '0.8rem', color: 'var(--text-light)' }}>
-                                    {gst.scoreCalculatedAt ? new Date(gst.scoreCalculatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : 'Never'}
-                                </div>
-                            </div>
+                            {(() => {
+                                const displayScore = formData.grcScore ?? gst.grcScore;
+                                const displayUpdatedBy = formData.updatedBy ?? gst.updatedBy;
+                                const displayCalculatedAt = formData.scoreCalculatedAt ?? gst.scoreCalculatedAt;
+                                return (
+                                    <>
+                                        <span className={`score-badge ${getScoreColor(displayScore, thresholds)}`} style={{ fontSize: '2rem', minWidth: '80px' }}>
+                                            {displayScore !== null && displayScore !== undefined ? displayScore : 'N/A'}
+                                        </span>
+                                        <div style={{ textAlign: 'right' }}>
+                                            {displayUpdatedBy && <div style={{ fontSize: '0.9rem', color: 'var(--primary-color)', fontWeight: 500 }}>Updated By: {displayUpdatedBy}</div>}
+                                            <div style={{ fontSize: '0.8rem', color: 'var(--text-light)' }}>
+                                                {displayCalculatedAt ? new Date(displayCalculatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : 'Never'}
+                                            </div>
+                                        </div>
+                                    </>
+                                );
+                            })()}
                         </div>
                         {canEdit && (
                             <div style={{ marginTop: '1rem', display: 'flex', gap: '0.5rem' }}>
                                 <button className="btn btn-primary" onClick={handleRecalculate} disabled={loading} style={{ flex: 1, justifyContent: 'center' }}>
-                                    {loading ? <span className="spinner" style={{ width: '16px', height: '16px' }} /> : <><RefreshCw size={15} /> Recalculate</>}
+                                    {loading ? <span className="spinner" style={{ width: '16px', height: '16px' }} /> : <><RefreshCw size={15} /> {isEditing ? 'Save & Recalculate' : 'Recalculate'}</>}
                                 </button>
                             </div>
                         )}
@@ -420,7 +435,7 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
                         </button>
                         {showBreakdown && (
                             <div className="breakdown-body" style={{ overflowX: 'auto' }}>
-                                {gst.scoreBreakdown ? (
+                                {(formData.scoreBreakdown ?? gst.scoreBreakdown) ? (
                                     <table className="breakdown-table">
                                         <thead>
                                             <tr>
@@ -431,10 +446,10 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {Object.entries(gst.scoreBreakdown).map(([ruleName, score]) => (
+                                            {Object.entries(formData.scoreBreakdown ?? gst.scoreBreakdown).map(([ruleName, score]) => (
                                                 <tr key={ruleName}>
                                                     <td style={{ fontWeight: 500 }}>{ruleName}</td>
-                                                    <td style={{ fontSize: '0.8rem', color: 'var(--text-light)' }}>{getConditionLabel(ruleName, gst)}</td>
+                                                    <td style={{ fontSize: '0.8rem', color: 'var(--text-light)' }}>{getConditionLabel(ruleName, { ...gst, ...formData })}</td>
                                                     <td style={{ textAlign: 'right', fontWeight: 600 }}>{score}</td>
                                                     <td style={{ textAlign: 'right', color: 'var(--text-light)' }}>{getMaxForRule(ruleName)}</td>
                                                 </tr>
@@ -443,7 +458,7 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
                                         <tfoot>
                                             <tr style={{ borderTop: '2px solid var(--border-color)' }}>
                                                 <td colSpan="2" style={{ fontWeight: 'bold' }}>Total Score</td>
-                                                <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{gst.grcScore}</td>
+                                                <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{formData.grcScore ?? gst.grcScore}</td>
                                                 <td style={{ textAlign: 'right', fontWeight: 'bold' }}>100</td>
                                             </tr>
                                         </tfoot>
