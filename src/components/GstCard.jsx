@@ -1108,6 +1108,12 @@ const GstCard = ({ gst, onClick, isNew, isFirstFetch, thresholds, isStandalone }
                                     {renderStatusSquare('missed')} Missed
                                 </span>
                             </div>
+                            {((activeHistoryTab === 'GSTR-1' && (gst.delayCountGstr1 ?? 0) > 0 && !(gst.delayedMonthsGstr1 || '').trim()) ||
+                              (activeHistoryTab === 'GSTR-3B' && (gst.delayCountGstr3b ?? 0) > 0 && !(gst.delayedMonthsGstr3b || '').trim())) && (
+                                <div style={{ marginTop: '0.5rem', fontSize: '0.72rem', color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '6px', padding: '0.4rem 0.6rem' }}>
+                                    {activeHistoryTab} shows {activeHistoryTab === 'GSTR-1' ? gst.delayCountGstr1 : gst.delayCountGstr3b} delayed return(s), but month names are not stored on this older sync. Use Refresh from API to sync accurate filing dates.
+                                </div>
+                            )}
                         </>
                     )}
                 </div>
