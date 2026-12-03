@@ -574,6 +574,34 @@ export const apiClient = {
         return response.json();
     },
 
+    // ── MSME Endpoints (DB-First + 54/day RPACPC cap) ─────────────────────
+
+    async getMsmeByGstin(gstin) {
+        const response = await fetch(`${_BACKEND}/api/v1/msme/${gstin}`);
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+            const err = new Error(data?.message || 'Failed to fetch MSME details');
+            err.data = data;
+            throw err;
+        }
+        _cachedDetails = null;
+        return data;
+    },
+
+    async refreshMsmeByGstin(gstin) {
+        const response = await fetch(`${_BACKEND}/api/v1/msme/refresh/${gstin}`, {
+            method: 'POST'
+        });
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+            const err = new Error(data?.message || 'Failed to refresh MSME details');
+            err.data = data;
+            throw err;
+        }
+        _cachedDetails = null;
+        return data;
+    },
+
     // ── Client-Vendor Mapping Endpoints (Part 2) ─────────────────────────────
 
     async getClients() {

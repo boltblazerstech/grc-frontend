@@ -1,63 +1,11 @@
 import React, { useMemo } from 'react';
-
-/**
- * Normalizes and checks if a rolling month item matches any token in a delayed months string.
- */
-function checkMonthMatch(delayedStr, monthObj) {
-  if (!delayedStr || typeof delayedStr !== 'string') return false;
-  const tokens = delayedStr.split(/[,;]+/).map(t => t.trim().toLowerCase()).filter(Boolean);
-  if (tokens.length === 0) return false;
-
-  const targetName = (monthObj.name || '').toLowerCase();
-  const targetYear = monthObj.year ? String(monthObj.year) : '';
-
-  return tokens.some(token => {
-    // If token includes year (e.g. "sep 2025" or "sep 25")
-    if (token.includes(targetYear) || (targetYear.length === 4 && token.includes(targetYear.slice(-2)))) {
-      return token.includes(targetName) || token.startsWith(targetName.slice(0, 3));
-    }
-    // If token is just a bare month name (e.g. "sep", "oct")
-    if (!/\d{2,4}/.test(token)) {
-      // Matches if current year
-      if (monthObj.isCurrentYear) {
-        return token.includes(targetName) || token.startsWith(targetName.slice(0, 3));
-      }
-    }
-    return false;
-  });
-}
+import { checkMonthMatch, getRolling12Months } from '../utils/filingHistory';
 
 export default function ReturnComplianceGrid({ gst, compact = false }) {
   if (!gst) return null;
 
   // Compute rolling 12 months (oldest to newest: 11 months ago to current month)
-  const rolling12Months = useMemo(() => {
-    const today = new Date();
-    const curYear = today.getFullYear();
-    const curMonth = today.getMonth();
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-    const list = [];
-    for (let i = 11; i >= 0; i--) {
-      const d = new Date(curYear, curMonth - i, 1);
-      const y = d.getFullYear();
-      const mIdx = d.getMonth();
-      const name = monthNames[mIdx];
-      const isCurrentYear = y === curYear;
-      const label = isCurrentYear ? name : `${name} '${String(y).slice(-2)}`;
-      const fullLabel = `${name} ${y}`;
-
-      list.push({
-        name,
-        year: y,
-        monthIndex: mIdx,
-        isCurrentYear,
-        label,
-        fullLabel
-      });
-    }
-    return list;
-  }, []);
+  const rolling12Months = useMemo(() => getRolling12Months(), []);
 
   const delayedGstr1 = gst.delayedMonthsGstr1 || '';
   const delayedGstr3b = gst.delayedMonthsGstr3b || '';

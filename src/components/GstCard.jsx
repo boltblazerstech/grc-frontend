@@ -1,24 +1,53 @@
-import React, { useState } from 'react';
-import { Eye, Copy, Check, AlertCircle, History, Building2, Calendar, User, IndianRupee, ShieldCheck, FileText, Lightbulb, Info, CheckCircle, AlertTriangle, XCircle, RefreshCw, Trash2 } from 'lucide-react';
-import Gstr7Timeline from './Gstr7Timeline';
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+    Copy,
+    Check,
+    AlertCircle,
+    History,
+    Building2,
+    Calendar,
+    User,
+    ShieldCheck,
+    FileText,
+    Info,
+    CheckCircle,
+    AlertTriangle,
+    XCircle,
+    Trash2,
+    ChevronRight,
+    ChevronUp,
+    ChevronDown,
+    RefreshCw,
+    ExternalLink,
+    Clock
+} from 'lucide-react';
 import { getGstr7Display } from '../utils/gstr7Display';
+import { checkMonthMatch, getRolling12Months } from '../utils/filingHistory';
 import { apiClient } from '../api/apiClient';
 
 const calculateAge = (dateString) => {
     if (!dateString) return 'N/A';
     const birthDate = new Date(dateString);
+    if (Number.isNaN(birthDate.getTime())) return 'N/A';
     const today = new Date();
     let years = today.getFullYear() - birthDate.getFullYear();
     let months = today.getMonth() - birthDate.getMonth();
-    if (months < 0 || (months === 0 && today.getDate() < birthDate.getDate())) { years--; months += 12; }
-    if (today.getDate() < birthDate.getDate()) { months--; if (months < 0) months = 11; }
+    if (months < 0 || (months === 0 && today.getDate() < birthDate.getDate())) {
+        years--;
+        months += 12;
+    }
+    if (today.getDate() < birthDate.getDate()) {
+        months--;
+        if (months < 0) months = 11;
+    }
     if (months >= 6) years++;
     if (years <= 0) return 'New';
     return `${years} yr${years > 1 ? 's' : ''}`;
 };
 
-const formatGstType = (type) => { if (!type) return 'N/A'; return type.trim(); };
-const formatTurnover = (t) => (!t || t === '0' || t === 0) ? 'N/A' : t;
+const formatGstType = (type) => (type ? type.trim() : 'N/A');
+const formatTurnover = (t) => (!t || t === '0' || t === 0 ? 'N/A' : t);
+
 const formatPeriod = (period) => {
     if (!period) return period;
     const parts = period.split('-');
@@ -29,126 +58,219 @@ const formatPeriod = (period) => {
     return period;
 };
 
-const getScoreInfo = (score, thresholds) => {
-    if (score === null || score === undefined) return { color: '#6b7280', bg: '#f3f4f6', label: '—', risk: null, cssClass: '' };
-    const red = thresholds?.COLOR_RED_THRESHOLD ?? 30;
-    const yellow = thresholds?.COLOR_YELLOW_THRESHOLD ?? 20;
-    if (score > red) return { color: '#dc2626', bg: '#fee2e2', label: 'High Risk', subLabel: 'Needs Attention', risk: 'high', cssClass: 'score-red' };
-    if (score >= yellow) return { color: '#d97706', bg: '#fef3c7', label: 'Moderate Risk', subLabel: 'Monitor Closely', risk: 'moderate', cssClass: 'score-yellow' };
-    return { color: '#16a34a', bg: '#dcfce7', label: 'Low Risk', subLabel: 'Looking Good', risk: 'low', cssClass: 'score-green' };
+const formatTimestamp = (ts, locale = 'en-GB') => {
+    if (!ts) return 'Never';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return 'Never';
+    return d.toLocaleString(locale, {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true
+    }).toLowerCase();
 };
 
-const getRiskInsight = (score, thresholds, gst) => {
+const getScoreInfo = (score, thresholds) => {
+    if (score === null || score === undefined) {
+        return { color: '#6b7280', bg: '#f3f4f6', label: 'NA', subLabel: 'Pending GSTR-7', risk: null };
+    }
+    const red = thresholds?.COLOR_RED_THRESHOLD ?? 30;
+    const yellow = thresholds?.COLOR_YELLOW_THRESHOLD ?? 20;
+    if (score > red) {
+        return { color: '#dc2626', bg: '#fee2e2', label: 'High risk', subLabel: 'Needs attention', risk: 'high' };
+    }
+    if (score >= yellow) {
+        return { color: '#d97706', bg: '#fef3c7', label: 'Moderate risk', subLabel: 'Monitor closely', risk: 'moderate' };
+    }
+    return { color: '#16a34a', bg: '#dcfce7', label: 'Low risk', subLabel: 'Looking good', risk: 'low' };
+};
+
+const getAlertBanner = (score, thresholds, gst) => {
     if (score === null || score === undefined) return null;
     const red = thresholds?.COLOR_RED_THRESHOLD ?? 30;
     const yellow = thresholds?.COLOR_YELLOW_THRESHOLD ?? 20;
     const d1 = gst.delayCountGstr1 || 0;
     const d3b = gst.delayCountGstr3b || 0;
+    const totalDelays = d1 + d3b;
 
-    if (score > red) {
-        const msg = d3b > 0
-            ? `${d3b} delay${d3b > 1 ? 's' : ''} in GSTR-3B filing may impact your compliance rating and can attract late fees.`
-            : 'High compliance risk. Immediate attention needed.';
-        return { msg, bg: '#fffbeb', border: '#fde68a', iconColor: '#d97706', titleColor: '#92400e', textColor: '#78350f' };
+    if (score > red || totalDelays > 0) {
+        let msg;
+        if (d1 > 0 && d3b > 0) {
+            msg = `${totalDelays} delayed filings (${d1} GSTR-1, ${d3b} GSTR-3B) in the last 12 months. Keep filing on time.`;
+        } else if (d1 > 0) {
+            msg = `${d1} delayed GSTR-1 filing${d1 > 1 ? 's' : ''} in the last 12 months. Keep filing on time.`;
+        } else if (d3b > 0) {
+            msg = `${d3b} delayed GSTR-3B filing${d3b > 1 ? 's' : ''} in the last 12 months. Keep filing on time.`;
+        } else {
+            msg = 'High compliance risk observed. Immediate attention needed.';
+        }
+        return { msg, bg: '#fef2f2', border: '#fecaca', iconColor: '#dc2626', textColor: '#991b1b', isWarn: true };
     }
+
     if (score >= yellow) {
-        const msg = d1 > 0 || d3b > 0
-            ? `Filing delays observed in ${[d1 > 0 ? 'GSTR-1' : '', d3b > 0 ? 'GSTR-3B' : ''].filter(Boolean).join(' & ')}. Compliance score impacted.`
-            : 'Moderate compliance risk. Monitor your filings regularly.';
-        return { msg, bg: '#fffbeb', border: '#fde68a', iconColor: '#d97706', titleColor: '#92400e', textColor: '#78350f' };
+        return {
+            msg: 'Moderate compliance risk. Monitor filings regularly.',
+            bg: '#fffbeb',
+            border: '#fde68a',
+            iconColor: '#d97706',
+            textColor: '#92400e',
+            isWarn: true
+        };
     }
-    return { msg: 'Good compliance. No delays observed. Keep filing on time.', bg: '#f0fdf4', border: '#86efac', iconColor: '#16a34a', titleColor: '#166534', textColor: '#14532d' };
+
+    return {
+        msg: 'Good compliance. No delays observed. Keep filing on time.',
+        bg: '#f0fdf4',
+        border: '#bbf7d0',
+        iconColor: '#16a34a',
+        textColor: '#166534',
+        isWarn: false
+    };
 };
 
-const DelayBadge = ({ count }) => {
-    let statusColor = '#16a34a'; // Green for 0
-    let statusBg = '#f0fdf4';
-    let Icon = CheckCircle;
-    let label = 'No Delay';
-
-    if (count === 1) {
-        statusColor = '#d97706'; // Orange/Yellow
-        statusBg = '#fff7ed';
-        Icon = AlertTriangle;
-        label = '1 Return Delayed';
-    } else if (count > 1) {
-        statusColor = '#dc2626'; // Red
-        statusBg = '#fef2f2';
-        Icon = AlertCircle;
-        label = `${count} Returns Delayed`;
+const getGstr7RelevantPeriods = () => {
+    const today = new Date();
+    const periods = [];
+    const latestDate = new Date(today.getFullYear(), today.getMonth());
+    latestDate.setMonth(latestDate.getMonth() - (today.getDate() <= 11 ? 2 : 1));
+    for (let i = 0; i < 12; i++) {
+        const d = new Date(latestDate.getFullYear(), latestDate.getMonth() - i);
+        periods.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
     }
+    return periods.reverse();
+};
+
+const ProfileRow = ({ label, value, isLast = false }) => (
+    <div style={{ padding: '0.5rem 0', borderBottom: isLast ? 'none' : '1px solid #f1f5f9' }}>
+        <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 500, marginBottom: '0.15rem' }}>{label}</div>
+        <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#111827', lineHeight: 1.35, wordBreak: 'break-word' }}>{value}</div>
+    </div>
+);
+
+const DelaySummaryRow = ({ title, count, onOpenHistory }) => {
+    const num = count ?? 0;
+    const isZero = num === 0;
+    const isOne = num === 1;
+    const color = isZero ? '#15803d' : isOne ? '#b45309' : '#dc2626';
+    const boxBg = isZero ? 'rgba(255,255,255,0.75)' : isOne ? '#fef2f2' : '#fee2e2';
+    const boxBorder = isZero ? '#bbf7d0' : '#fecaca';
+    const label = isZero ? 'No delay' : isOne ? '1 return delayed' : `${num} returns delayed`;
 
     return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginTop: '0.2rem' }}>
-            <Icon size={18} color={statusColor} style={{ flexShrink: 0 }} />
-            <div style={{
-                display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                minWidth: '36px', height: '26px', borderRadius: '6px',
-                background: statusBg,
-                color: statusColor,
-                fontWeight: 800, fontSize: '0.85rem',
-                border: `1px solid ${statusColor}20`
-            }}>{count ?? 0}</div>
-            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: statusColor }}>
-                {label}
-            </span>
+        <div
+            role="button"
+            tabIndex={0}
+            onClick={onOpenHistory}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onOpenHistory(e); }}
+            title={`View ${title} 12-month history`}
+            style={{
+                padding: '0.6rem 0',
+                borderBottom: '1px solid rgba(22, 163, 74, 0.14)',
+                cursor: 'pointer'
+            }}
+        >
+            <div style={{ fontSize: '0.73rem', color: '#475569', fontWeight: 600, marginBottom: '0.35rem' }}>{title}</div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                    <span
+                        style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            minWidth: '28px',
+                            height: '24px',
+                            padding: '0 0.4rem',
+                            borderRadius: '6px',
+                            background: boxBg,
+                            border: `1px solid ${boxBorder}`,
+                            color: isZero ? '#15803d' : '#b91c1c',
+                            fontSize: '0.8rem',
+                            fontWeight: 800
+                        }}
+                    >
+                        {num}
+                    </span>
+                    <span style={{ fontSize: '0.82rem', fontWeight: 700, color: isZero ? '#15803d' : color }}>
+                        {label}
+                    </span>
+                </div>
+                <ChevronRight size={14} color="#64748b" style={{ flexShrink: 0 }} />
+            </div>
         </div>
     );
 };
 
-const SectionHeader = ({ icon: Icon, title, color }) => (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.65rem' }}>
-        <div style={{ background: `${color}12`, borderRadius: '6px', padding: '0.35rem', display: 'flex' }}>
-            <Icon size={16} color={color} />
-        </div>
-        <span style={{ fontSize: '0.78rem', fontWeight: 800, color, letterSpacing: '0.5px', textTransform: 'uppercase' }}>{title}</span>
-    </div>
-);
-
-const InfoRow = ({ icon: Icon, label, value }) => (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.45rem 0', borderBottom: '1px solid #f8fafc' }}>
-        {Icon && (
-            <div style={{ background: '#f8fafc', borderRadius: '7px', padding: '0.4rem', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, border: '1px solid #eef2f6' }}>
-                <Icon size={16} color="#3b82f6" />
-            </div>
-        )}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.05rem', minWidth: 0 }}>
-            <span style={{ fontSize: '0.65rem', color: '#64748b', fontWeight: 600 }}>{label}</span>
-            <span style={{ fontSize: '0.88rem', fontWeight: 700, color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value}</span>
-        </div>
-    </div>
-);
-
-const GstCard = ({ gst, onClick, isNew, isFirstFetch, index, thresholds, isStandalone }) => {
+const GstCard = ({ gst, onClick, isNew, isFirstFetch, thresholds, isStandalone }) => {
     const [copied, setCopied] = useState(false);
     const [copiedPan, setCopiedPan] = useState(false);
     const [copiedGstr7, setCopiedGstr7] = useState(false);
-    const [showTimeline, setShowTimeline] = useState(false);
+    const [copiedUdyam, setCopiedUdyam] = useState(false);
 
-    const handleCopy = (e) => {
-        e.stopPropagation();
-        navigator.clipboard.writeText(gst.gstin);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-    };
+    const hasGstd = gst.tdsApplicable === true && !!gst.gstdNo;
+    const hasFilingData = hasGstd && !!gst.gstr7Status && gst.gstr7Status.trim() !== 'NA';
 
-    const handleCopyPan = (e) => {
-        e.stopPropagation();
-        const pan = gst.panNumber || (gst.gstin ? gst.gstin.substring(2, 12) : '');
-        if (pan) {
-            navigator.clipboard.writeText(pan);
-            setCopiedPan(true);
-            setTimeout(() => setCopiedPan(false), 2000);
+    const [showHistory, setShowHistory] = useState(false);
+    const [activeHistoryTab, setActiveHistoryTab] = useState('GSTR-1');
+    const [gstr7History, setGstr7History] = useState(null);
+    const [gstr7Loading, setGstr7Loading] = useState(false);
+    const [gstr7Error, setGstr7Error] = useState(false);
+
+    const [msmeOverride, setMsmeOverride] = useState(null);
+    const [msmeLoading, setMsmeLoading] = useState(false);
+    const [msmeActionMsg, setMsmeActionMsg] = useState(null);
+
+    useEffect(() => {
+        setMsmeOverride(null);
+        setMsmeActionMsg(null);
+        setGstr7History(null);
+        setGstr7Error(false);
+    }, [gst.gstin]);
+
+    const rolling12Months = useMemo(() => getRolling12Months(), []);
+
+    useEffect(() => {
+        if (!showHistory || activeHistoryTab !== 'GSTR-7' || !hasGstd || gstr7History !== null || gstr7Loading) {
+            return;
         }
-    };
+        setGstr7Loading(true);
+        setGstr7Error(false);
+        apiClient
+            .getGstr7FilingDetails(gst.gstin)
+            .then((data) => {
+                if (!data || data.length === 0) {
+                    setGstr7History([]);
+                    return;
+                }
+                const periods = getGstr7RelevantPeriods();
+                const map = {};
+                data.forEach((item) => {
+                    map[item.returnPeriod] = item;
+                });
+                const earliest = data.reduce(
+                    (min, p) => (p.returnPeriod < min ? p.returnPeriod : min),
+                    data[0].returnPeriod
+                );
+                const full = periods.map((period) => {
+                    if (map[period]) return map[period];
+                    if (earliest && period < earliest) {
+                        return { returnPeriod: period, status: 'NA', dateOfFiling: null };
+                    }
+                    return { returnPeriod: period, status: 'Missed', dateOfFiling: null };
+                });
+                setGstr7History(full);
+            })
+            .catch(() => setGstr7Error(true))
+            .finally(() => setGstr7Loading(false));
+    }, [showHistory, activeHistoryTab, hasGstd, gst.gstin, gstr7History, gstr7Loading]);
 
-    const handleCopyGstr7 = (e) => {
+    const handleCopy = (e, text, setter) => {
         e.stopPropagation();
-        if (gst.gstdNo) {
-            navigator.clipboard.writeText(gst.gstdNo);
-            setCopiedGstr7(true);
-            setTimeout(() => setCopiedGstr7(false), 2000);
-        }
+        if (!text) return;
+        navigator.clipboard.writeText(text);
+        setter(true);
+        setTimeout(() => setter(false), 1800);
     };
 
     const handleTrash = async (e) => {
@@ -163,344 +285,851 @@ const GstCard = ({ gst, onClick, isNew, isFirstFetch, index, thresholds, isStand
         }
     };
 
+    const handleCheckMsme = async (e) => {
+        e.stopPropagation();
+        if (msmeLoading || !gst.gstin) return;
+        setMsmeLoading(true);
+        setMsmeActionMsg(null);
+        try {
+            const res = await apiClient.getMsmeByGstin(gst.gstin);
+            setMsmeOverride(res);
+            if (res?.source === 'BLOCKED_LIMIT' || res?.source === 'API_ERROR') {
+                setMsmeActionMsg(res.message);
+            }
+        } catch (err) {
+            if (err.data) setMsmeOverride(err.data);
+            setMsmeActionMsg(err.message || 'Could not fetch MSME details');
+        } finally {
+            setMsmeLoading(false);
+        }
+    };
+
+    const openHistoryTab = (e, tab) => {
+        if (e) e.stopPropagation();
+        if (showHistory && activeHistoryTab === tab) {
+            setShowHistory(false);
+        } else {
+            setActiveHistoryTab(tab);
+            setShowHistory(true);
+        }
+    };
+
     const savedUser = localStorage.getItem('grc_user');
     const currentUser = savedUser ? JSON.parse(savedUser) : null;
     const isSuperAdmin = currentUser && currentUser.role === 'super_admin';
 
+    const panValue = gst.panNumber || (gst.gstin ? gst.gstin.substring(2, 12) : 'N/A');
     const scoreInfo = getScoreInfo(gst.grcScore, thresholds);
-    const riskInsight = getRiskInsight(gst.grcScore, thresholds, gst);
+    const alertBanner = getAlertBanner(gst.grcScore, thresholds, gst);
     const gstr7Display = getGstr7Display(gst);
-    // Timeline / monthly-filing view is available once a TDS number is on file (Cases 4-8)
-    const hasGstd = gst.tdsApplicable === true && !!gst.gstdNo;
-    // Missed/Delayed summary + last-filled/last-updated block only makes sense once real filing data exists (Cases 5-8)
-    const hasFilingData = hasGstd && !!gst.gstr7Status && gst.gstr7Status.trim() !== 'NA';
+
+    // MSME state (Database-only on load -> ₹0 external API spend)
+    const msme = msmeOverride || gst.msme || null;
+    const msmeRawStatus = (msme?.msmeStatus || '').trim().toUpperCase();
+    const isMsmeRegistered = msmeRawStatus === 'VERIFIED' || msmeRawStatus === 'YES';
+    const isMsmeNotRegistered = msmeRawStatus === 'NO';
+
+    let msmePill = { text: 'Not checked', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
+    if (isMsmeRegistered) {
+        msmePill = { text: 'Registered', bg: '#dcfce7', color: '#15803d', border: '#bbf7d0' };
+    } else if (isMsmeNotRegistered) {
+        msmePill = { text: 'Not registered', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
+    } else if (msme?.source === 'BLOCKED_LIMIT') {
+        msmePill = { text: 'Quota reached', bg: '#fef3c7', color: '#92400e', border: '#fde68a' };
+    }
+
+    const isGstCancelled = (gst.gstStatus || '').toLowerCase() === 'cancelled';
+    const gstComplianceBg = isGstCancelled
+        ? 'linear-gradient(180deg, #fef2f2 0%, #fff5f5 100%)'
+        : 'linear-gradient(180deg, #dcfce7 0%, #effdf4 100%)';
+
+    const renderStatusSquare = (status) => {
+        if (status === 'on_time') {
+            return (
+                <span
+                    title="Filed on time"
+                    style={{
+                        width: '20px',
+                        height: '20px',
+                        borderRadius: '4px',
+                        border: '1.5px solid #22c55e',
+                        background: '#f0fdf4',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#16a34a'
+                    }}
+                >
+                    <Check size={12} strokeWidth={2.75} />
+                </span>
+            );
+        }
+        if (status === 'delayed') {
+            return (
+                <span
+                    title="Delayed filing"
+                    style={{
+                        width: '20px',
+                        height: '20px',
+                        borderRadius: '4px',
+                        border: '1.5px solid #f59e0b',
+                        background: '#fffbeb',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#d97706'
+                    }}
+                >
+                    <Clock size={12} strokeWidth={2.5} />
+                </span>
+            );
+        }
+        if (status === 'missed') {
+            return (
+                <span
+                    title="Missed filing"
+                    style={{
+                        width: '20px',
+                        height: '20px',
+                        borderRadius: '4px',
+                        border: '1.5px solid #ef4444',
+                        background: '#fef2f2',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#dc2626'
+                    }}
+                >
+                    <XCircle size={12} strokeWidth={2.5} />
+                </span>
+            );
+        }
+        return (
+            <span
+                title="Not Applicable"
+                style={{
+                    fontSize: '0.7rem',
+                    fontWeight: 600,
+                    color: '#94a3b8'
+                }}
+            >
+                NA
+            </span>
+        );
+    };
+
+    const gstr1MonthStatuses = useMemo(
+        () =>
+            rolling12Months.map((m) => {
+                let status = 'on_time';
+                if (isGstCancelled) status = 'missed';
+                else if (checkMonthMatch(gst.delayedMonthsGstr1 || '', m)) status = 'delayed';
+                return { label: m.name, year: String(m.year), status };
+            }),
+        [rolling12Months, isGstCancelled, gst.delayedMonthsGstr1]
+    );
+
+    const gstr3bMonthStatuses = useMemo(
+        () =>
+            rolling12Months.map((m) => {
+                let status = 'on_time';
+                if (isGstCancelled) status = 'missed';
+                else if (checkMonthMatch(gst.delayedMonthsGstr3b || '', m)) status = 'delayed';
+                return { label: m.name, year: String(m.year), status };
+            }),
+        [rolling12Months, isGstCancelled, gst.delayedMonthsGstr3b]
+    );
+
+    const gstr7MonthStatuses = useMemo(() => {
+        if (!gstr7History || gstr7History.length === 0) return [];
+        return gstr7History.map((item) => {
+            const [year, month] = (item.returnPeriod || '').split('-');
+            const d = year && month ? new Date(parseInt(year, 10), parseInt(month, 10) - 1, 1) : null;
+            const label = d ? d.toLocaleString('default', { month: 'short' }) : item.returnPeriod;
+            let status = 'na';
+            if (item.status === 'Regular without delay') status = 'on_time';
+            else if (item.status === 'Regular with Delay') status = 'delayed';
+            else if (item.status === 'Missed') status = 'missed';
+            return {
+                label,
+                year: year || '',
+                status,
+                filedOn: item.dateOfFiling
+                    ? `${String(new Date(item.dateOfFiling).getDate()).padStart(2, '0')}/${String(new Date(item.dateOfFiling).getMonth() + 1).padStart(2, '0')}`
+                    : '-'
+            };
+        });
+    }, [gstr7History]);
+
+    const activeMonthCols =
+        activeHistoryTab === 'GSTR-1'
+            ? gstr1MonthStatuses
+            : activeHistoryTab === 'GSTR-3B'
+            ? gstr3bMonthStatuses
+            : gstr7MonthStatuses;
 
     return (
         <div
             className={`card gst-card ${isFirstFetch ? 'first-fetch-item' : isNew ? 'new-item' : ''}`}
             style={{
-                position: 'relative', padding: 0, overflow: 'hidden',
+                position: 'relative',
+                padding: 0,
+                overflow: 'hidden',
                 border: gst.apiError ? '1px solid #fca5a5' : '1px solid #e5e7eb',
-                borderRadius: '12px', backgroundColor: 'white',
-                boxShadow: '0 1px 4px rgba(0,0,0,0.06)',
-                display: 'flex', flexDirection: 'column',
-                transition: 'transform 0.2s, box-shadow 0.2s'
+                borderRadius: '14px',
+                backgroundColor: 'white',
+                boxShadow: '0 1px 4px rgba(0,0,0,0.05)',
+                display: 'flex',
+                flexDirection: 'column',
+                cursor: 'default'
             }}
         >
             {/* ── HEADER ── */}
-            <div style={{ padding: '0.75rem 0.85rem', borderBottom: '1px solid #f3f4f6', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.6rem' }}>
-                <div style={{ display: 'flex', gap: '0.5rem', flex: 1, minWidth: 0 }}>
-                    <div style={{ background: '#eff6ff', borderRadius: '8px', padding: '0.45rem', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                        <Building2 size={18} color="#3b82f6" />
+            <div
+                style={{
+                    padding: '1rem 1.1rem 0.85rem',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'flex-start',
+                    gap: '1rem',
+                    flexWrap: 'wrap'
+                }}
+            >
+                <div style={{ display: 'flex', gap: '0.75rem', flex: 1, minWidth: '240px', alignItems: 'flex-start' }}>
+                    <div
+                        style={{
+                            width: '40px',
+                            height: '40px',
+                            background: '#eff6ff',
+                            border: '1px solid #dbeafe',
+                            borderRadius: '10px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0
+                        }}
+                    >
+                        <Building2 size={19} color="#3b82f6" />
                     </div>
                     <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#111827', lineHeight: 1.2, marginBottom: '0.1rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontSize: '0.98rem', fontWeight: 800, color: '#111827', lineHeight: 1.25, marginBottom: '0.25rem', wordBreak: 'break-word' }}>
                             {gst.tradeName || gst.legalName || 'N/A'}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.2rem', flexWrap: 'wrap' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
-                                <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#6b7280' }}>GSTIN: {gst.gstin}</span>
-                                <button onClick={handleCopy} title="Copy GSTIN"
-                                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem', display: 'inline-flex', color: '#9ca3af' }}>
-                                    {copied ? <Check size={11} color="#16a34a" /> : <Copy size={11} />}
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.45rem', flexWrap: 'wrap' }}>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem', fontSize: '0.75rem', fontWeight: 600, color: '#64748b' }}>
+                                GSTIN: {gst.gstin}
+                                <button
+                                    onClick={(e) => handleCopy(e, gst.gstin, setCopied)}
+                                    title="Copy GSTIN"
+                                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem', display: 'inline-flex', color: '#94a3b8' }}
+                                >
+                                    {copied ? <Check size={12} color="#16a34a" /> : <Copy size={12} />}
                                 </button>
-                            </div>
-                            <span style={{ color: '#d1d5db', fontSize: '0.7rem' }}>|</span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
-                                <span style={{ fontSize: '0.72rem', fontWeight: 600, color: '#6b7280' }}>PAN: {gst.panNumber || (gst.gstin ? gst.gstin.substring(2, 12) : 'N/A')}</span>
-                                <button onClick={handleCopyPan} title="Copy PAN"
-                                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem', display: 'inline-flex', color: '#9ca3af' }}>
-                                    {copiedPan ? <Check size={11} color="#16a34a" /> : <Copy size={11} />}
+                            </span>
+                            <span style={{ color: '#cbd5e1', fontSize: '0.75rem' }}>|</span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem', fontSize: '0.75rem', fontWeight: 600, color: '#64748b' }}>
+                                PAN: {panValue}
+                                <button
+                                    onClick={(e) => handleCopy(e, panValue, setCopiedPan)}
+                                    title="Copy PAN"
+                                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem', display: 'inline-flex', color: '#94a3b8' }}
+                                >
+                                    {copiedPan ? <Check size={12} color="#16a34a" /> : <Copy size={12} />}
                                 </button>
-                            </div>
-                            {isFirstFetch && <span style={{ background: '#7c3aed', color: 'white', fontSize: '0.55rem', fontWeight: 800, padding: '0.05rem 0.3rem', borderRadius: '3px' }}>NEW</span>}
+                            </span>
+                            {isFirstFetch && (
+                                <span style={{ background: '#7c3aed', color: 'white', fontSize: '0.6rem', fontWeight: 800, padding: '0.08rem 0.35rem', borderRadius: '4px' }}>
+                                    NEW
+                                </span>
+                            )}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                             {gst.dataSource && (
-                                <span style={{
-                                    background: gst.dataSource === 'API' ? '#e0e7ff' : '#fef3c7',
-                                    color: gst.dataSource === 'API' ? '#3730a3' : '#92400e',
-                                    fontSize: '0.58rem', fontWeight: 700, padding: '0.1rem 0.35rem', borderRadius: '3px'
-                                }}>
+                                <span
+                                    style={{
+                                        background: gst.dataSource === 'API' ? '#dbeafe' : '#fef3c7',
+                                        color: gst.dataSource === 'API' ? '#1d4ed8' : '#92400e',
+                                        fontSize: '0.66rem',
+                                        fontWeight: 700,
+                                        padding: '0.15rem 0.45rem',
+                                        borderRadius: '5px'
+                                    }}
+                                >
                                     {gst.dataSource.toUpperCase()}
                                 </span>
                             )}
                             {gst.gstdNo && (
-                                <span style={{ background: '#f0f9ff', color: '#0369a1', border: '1px solid #bae6fd', padding: '0.05rem 0.35rem', borderRadius: '3px', fontSize: '0.58rem', fontWeight: 700 }}>
+                                <span
+                                    style={{
+                                        background: '#eff6ff',
+                                        color: '#1d4ed8',
+                                        border: '1px solid #bfdbfe',
+                                        padding: '0.12rem 0.45rem',
+                                        borderRadius: '5px',
+                                        fontSize: '0.66rem',
+                                        fontWeight: 700
+                                    }}
+                                >
                                     TDS: {gst.gstdNo}
                                 </span>
                             )}
-                            <button onClick={(e) => { e.stopPropagation(); onClick(gst); }}
-                                style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '3px', cursor: 'pointer', padding: '0.05rem 0.35rem', color: '#3b82f6', fontSize: '0.58rem', fontWeight: 700 }}>
-                                View Details
+                            <button
+                                onClick={(e) => { e.stopPropagation(); onClick(gst); }}
+                                style={{
+                                    background: '#f8fafc',
+                                    border: '1px solid #cbd5e1',
+                                    borderRadius: '5px',
+                                    cursor: 'pointer',
+                                    padding: '0.14rem 0.5rem',
+                                    color: '#334155',
+                                    fontSize: '0.66rem',
+                                    fontWeight: 700
+                                }}
+                            >
+                                View details
                             </button>
                             {!isStandalone && (
-                                <a 
-                                    href={`/vendor-report/${gst.gstin}`} 
-                                    target="_blank" 
-                                    rel="noopener noreferrer" 
+                                <a
+                                    href={`/vendor-report/${gst.gstin}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
                                     onClick={(e) => e.stopPropagation()}
                                     title="Open unique Vendor Assessment Report"
-                                    style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: '3px', padding: '0.05rem 0.35rem', color: '#7c3aed', fontSize: '0.58rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.2rem', textDecoration: 'none' }}>
-                                    Report ↗
+                                    style={{
+                                        background: '#f5f3ff',
+                                        border: '1px solid #ddd6fe',
+                                        borderRadius: '5px',
+                                        padding: '0.14rem 0.5rem',
+                                        color: '#6d28d9',
+                                        fontSize: '0.66rem',
+                                        fontWeight: 700,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.22rem',
+                                        textDecoration: 'none'
+                                    }}
+                                >
+                                    Report <ExternalLink size={10} />
                                 </a>
                             )}
                             {!isStandalone && isSuperAdmin && (
-                                <button onClick={handleTrash}
-                                    style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: '3px', cursor: 'pointer', padding: '0.05rem 0.35rem', color: '#ef4444', fontSize: '0.58rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}
-                                    title="Move to Trash">
-                                    <Trash2 size={9} /> Trash
+                                <button
+                                    onClick={handleTrash}
+                                    title="Move to Trash"
+                                    style={{
+                                        background: '#fef2f2',
+                                        border: '1px solid #fecaca',
+                                        borderRadius: '5px',
+                                        cursor: 'pointer',
+                                        padding: '0.14rem 0.5rem',
+                                        color: '#dc2626',
+                                        fontSize: '0.66rem',
+                                        fontWeight: 700,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.22rem'
+                                    }}
+                                >
+                                    <Trash2 size={10} /> Trash
                                 </button>
                             )}
                         </div>
                     </div>
                 </div>
 
-                <div style={{ 
-                    flexShrink: 0, 
-                    background: 'white', 
-                    border: '1px solid #e5e7eb', 
-                    borderRadius: '12px', 
-                    padding: '0.6rem 0.8rem', 
-                    minWidth: '165px',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'center'
-                }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.5rem' }}>
-                        <span style={{ fontSize: '0.65rem', fontWeight: 700, color: '#64748b', letterSpacing: '0.01em' }}>Compliance Risk Score</span>
-                        <Info size={12} color="#94a3b8" />
+                {/* Risk Score Box */}
+                <div
+                    style={{
+                        flexShrink: 0,
+                        background: 'white',
+                        border: '1px solid #e5e7eb',
+                        borderRadius: '10px',
+                        padding: '0.55rem 0.85rem',
+                        minWidth: '170px',
+                        boxShadow: '0 1px 2px rgba(0,0,0,0.03)'
+                    }}
+                >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.35rem', marginBottom: '0.45rem' }}>
+                        <span style={{ fontSize: '0.68rem', fontWeight: 600, color: '#64748b' }}>Compliance risk score</span>
+                        <span title="Risk score out of 100 based on 7 compliance rules (lower score = lower risk)" style={{ display: 'inline-flex' }}>
+                            <Info size={12} color="#94a3b8" />
+                        </span>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                        <div style={{
-                            width: '40px', height: '40px', borderRadius: '50%',
-                            background: scoreInfo.color, color: 'white',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            fontWeight: 800, fontSize: '1.15rem',
-                            boxShadow: `0 4px 10px ${scoreInfo.color}40`
-                        }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                        <div
+                            style={{
+                                width: '40px',
+                                height: '40px',
+                                borderRadius: '50%',
+                                background: scoreInfo.color,
+                                color: 'white',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontWeight: 800,
+                                fontSize: '1.1rem',
+                                boxShadow: `0 3px 8px ${scoreInfo.color}35`
+                            }}
+                        >
                             {gst.grcScore ?? '—'}
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
-                            <div style={{ fontSize: '0.85rem', fontWeight: 800, color: scoreInfo.color }}>
-                                {scoreInfo.label}
-                            </div>
-                            <div style={{ fontSize: '0.68rem', fontWeight: 500, color: '#64748b', marginTop: '1px' }}>
-                                {scoreInfo.subLabel}
-                            </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.25 }}>
+                            <span style={{ fontSize: '0.88rem', fontWeight: 800, color: scoreInfo.color }}>{scoreInfo.label}</span>
+                            <span style={{ fontSize: '0.68rem', fontWeight: 500, color: '#64748b' }}>{scoreInfo.subLabel}</span>
                         </div>
                     </div>
                 </div>
             </div>
 
+            {/* ── DEDICATED MSME BANNER STRIP ── */}
+            <div
+                style={{
+                    margin: '0 1.1rem 0.9rem',
+                    padding: '0.6rem 0.85rem',
+                    borderRadius: '10px',
+                    border: '1px solid #e2e8f0',
+                    background: '#f8fafc'
+                }}
+            >
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem 1.1rem' }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                        <FileText size={14} color="#64748b" />
+                        <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#1e293b' }}>MSME</span>
+                        <span
+                            style={{
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                padding: '0.12rem 0.55rem',
+                                borderRadius: '6px',
+                                background: msmePill.bg,
+                                color: msmePill.color,
+                                border: `1px solid ${msmePill.border}`
+                            }}
+                        >
+                            {msmePill.text}
+                        </span>
+                    </div>
+
+                    {msme?.udyamNumber && (
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.76rem', color: '#64748b' }}>
+                            <span>Udyam no.</span>
+                            <strong style={{ color: '#0f172a', fontWeight: 700 }}>{msme.udyamNumber}</strong>
+                            <button
+                                onClick={(e) => handleCopy(e, msme.udyamNumber, setCopiedUdyam)}
+                                title="Copy Udyam number"
+                                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem', display: 'inline-flex', color: '#94a3b8' }}
+                            >
+                                {copiedUdyam ? <Check size={12} color="#16a34a" /> : <Copy size={12} />}
+                            </button>
+                        </div>
+                    )}
+
+                    {msme?.enterpriseType && (
+                        <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                            <span>Category </span>
+                            <strong style={{ color: '#0f172a', fontWeight: 700 }}>{msme.enterpriseType}</strong>
+                        </div>
+                    )}
+
+                    {!isMsmeRegistered && !isMsmeNotRegistered && !isStandalone && isSuperAdmin && (
+                        <button
+                            onClick={handleCheckMsme}
+                            disabled={msmeLoading}
+                            title="Fetch MSME status (Database-First, capped at 54 RPACPC hits/day)"
+                            style={{
+                                marginLeft: 'auto',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.3rem',
+                                padding: '0.18rem 0.55rem',
+                                borderRadius: '6px',
+                                border: '1px solid #bfdbfe',
+                                background: '#eff6ff',
+                                color: '#1d4ed8',
+                                fontSize: '0.68rem',
+                                fontWeight: 700,
+                                cursor: msmeLoading ? 'wait' : 'pointer'
+                            }}
+                        >
+                            <RefreshCw size={11} />
+                            {msmeLoading ? 'Checking...' : 'Check MSME'}
+                        </button>
+                    )}
+                </div>
+
+                {msme?.dateOfUdyamRegistration && (
+                    <div style={{ marginTop: '0.28rem', fontSize: '0.74rem', color: '#64748b' }}>
+                        Registered on <strong style={{ color: '#0f172a', fontWeight: 700 }}>{msme.dateOfUdyamRegistration}</strong>
+                    </div>
+                )}
+
+                {!msme?.dateOfUdyamRegistration && isMsmeRegistered && (
+                    <div style={{ marginTop: '0.25rem', fontSize: '0.7rem', color: '#64748b' }}>
+                        Udyam status verified {msme?.lastFetchedAt ? `• ${formatTimestamp(msme.lastFetchedAt)}` : ''}
+                    </div>
+                )}
+
+                {msmeActionMsg && (
+                    <div style={{ marginTop: '0.3rem', fontSize: '0.7rem', color: '#b45309', fontWeight: 600 }}>
+                        {msmeActionMsg}
+                    </div>
+                )}
+            </div>
+
             {/* ── 3-COLUMN BODY ── */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.1fr)', gap: 0, flex: 1 }}>
-                {/* Column 1 - VENDOR PROFILE */}
-                <div style={{ padding: '0.75rem', borderRight: '1px solid #f3f4f6' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.5rem' }}>
-                        <div style={{ background: '#eff6ff', padding: '0.35rem', borderRadius: '6px', display: 'flex' }}>
-                            <User size={18} color="#3b82f6" />
-                        </div>
-                        <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#3b82f6', letterSpacing: '0.5px' }}>VENDOR PROFILE</span>
+            <div className="gst-card-cols" style={{ borderTop: '1px solid #f1f5f9' }}>
+                {/* Column 1: VENDOR PROFILE */}
+                <div style={{ padding: '0.85rem 1rem', borderRight: '1px solid #f1f5f9' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem', paddingBottom: '0.45rem', borderBottom: '1px solid #f1f5f9' }}>
+                        <User size={14} color="#2563eb" />
+                        <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#2563eb', letterSpacing: '0.4px' }}>VENDOR PROFILE</span>
                     </div>
-                    
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
-                        <div style={{ borderBottom: '1px dotted #e2e8f0' }}>
-                            <InfoRow icon={Calendar} label="Business Age" value={calculateAge(gst.registrationDate)} />
+                    <ProfileRow label="Business age" value={calculateAge(gst.registrationDate)} />
+                    <ProfileRow label="GST type" value={formatGstType(gst.gstType)} />
+                    <ProfileRow label="Aggregate turnover" value={formatTurnover(gst.aggregateTurnover)} />
+                    <ProfileRow label="Aadhaar verification status" value={gst.aadhaarValidation || 'N/A'} />
+                    <ProfileRow label="Core activity" value={gst.coreActivity || 'N/A'} isLast />
+                </div>
+
+                {/* Column 2: GST COMPLIANCE (Green Highlight Panel) */}
+                <div
+                    style={{
+                        padding: '0.85rem 1rem',
+                        borderRight: '1px solid #f1f5f9',
+                        background: gstComplianceBg
+                    }}
+                >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem', paddingBottom: '0.45rem', borderBottom: '1px solid rgba(22, 163, 74, 0.16)' }}>
+                        <ShieldCheck size={14} color="#15803d" />
+                        <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#15803d', letterSpacing: '0.4px' }}>GST COMPLIANCE</span>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0', borderBottom: '1px solid rgba(22, 163, 74, 0.14)' }}>
+                        <span style={{ fontSize: '0.74rem', color: '#1e293b', fontWeight: 600 }}>GST status</span>
+                        <span
+                            style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                background: 'white',
+                                padding: '0.18rem 0.6rem',
+                                borderRadius: '999px',
+                                border: `1px solid ${isGstCancelled ? '#fecaca' : '#bbf7d0'}`,
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                color: isGstCancelled ? '#b91c1c' : '#166534'
+                            }}
+                        >
+                            <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: isGstCancelled ? '#dc2626' : '#16a34a' }} />
+                            {gst.gstStatus || 'N/A'}
+                        </span>
+                    </div>
+
+                    <DelaySummaryRow
+                        title="GSTR-1 filing delay"
+                        count={gst.delayCountGstr1 ?? 0}
+                        onOpenHistory={(e) => openHistoryTab(e, 'GSTR-1')}
+                    />
+
+                    <DelaySummaryRow
+                        title="GSTR-3B filing delay"
+                        count={gst.delayCountGstr3b ?? 0}
+                        onOpenHistory={(e) => openHistoryTab(e, 'GSTR-3B')}
+                    />
+
+                    <div style={{ paddingTop: '0.55rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.68rem', color: '#475569', fontWeight: 500 }}>
+                            <History size={12} color="#64748b" />
+                            <span>Last updated</span>
                         </div>
-                        <div style={{ borderBottom: '1px dotted #e2e8f0' }}>
-                            <InfoRow icon={User} label="GST Type" value={formatGstType(gst.gstType)} />
-                        </div>
-                        <div style={{ borderBottom: '1px dotted #e2e8f0' }}>
-                            <InfoRow icon={IndianRupee} label="Aggregate Turnover" value={formatTurnover(gst.aggregateTurnover)} />
-                        </div>
-                        <div style={{ borderBottom: '1px dotted #e2e8f0' }}>
-                            <InfoRow icon={CheckCircle} label="Aadhar Verification Status" value={gst.aadhaarValidation || 'N/A'} />
-                        </div>
-                        <div style={{ borderBottom: '1px dotted #e2e8f0' }}>
-                            <InfoRow icon={Building2} label="Core Activity" value={gst.coreActivity || 'N/A'} />
+                        <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a', marginTop: '0.1rem' }}>
+                            {formatTimestamp(gst.lastApiSync || gst.scoreCalculatedAt)}
                         </div>
                     </div>
                 </div>
 
-                {/* Column 2 - GST COMPLIANCE */}
-                <div style={{ padding: '0.75rem', borderRight: '1px solid #f3f4f6', background: '#fcfdfd' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.5rem' }}>
-                        <div style={{ background: '#f0fdf4', padding: '0.35rem', borderRadius: '6px', display: 'flex' }}>
-                            <ShieldCheck size={18} color="#16a34a" />
-                        </div>
-                        <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#16a34a', letterSpacing: '0.5px' }}>GST COMPLIANCE</span>
-                    </div>
-                    
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
-                        {/* GST Status Section */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.45rem 0', borderBottom: '1px dotted #e2e8f0' }}>
-                            <span style={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>GST Status</span>
-                            <div style={{ 
-                                display: 'flex', alignItems: 'center', gap: '0.4rem', 
-                                background: gst.gstStatus === 'Active' ? '#f0fdf4' : '#fef2f2',
-                                padding: '0.2rem 0.6rem', borderRadius: '20px',
-                                border: `1px solid ${gst.gstStatus === 'Active' ? '#bcf0da' : '#fecaca'}`
-                            }}>
-                                <div style={{ width: '6px', height: '6px', borderRadius: '50%', background: gst.gstStatus === 'Active' ? '#16a34a' : '#dc2626' }}></div>
-                                <span style={{ fontWeight: 800, fontSize: '0.72rem', color: gst.gstStatus === 'Active' ? '#166534' : '#991b1b' }}>{gst.gstStatus || 'N/A'}</span>
-                            </div>
+                {/* Column 3: GSTR-7 COMPLIANCE */}
+                <div style={{ padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                    <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem', paddingBottom: '0.45rem', borderBottom: '1px solid #f1f5f9' }}>
+                            <FileText size={14} color="#4f46e5" />
+                            <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#4f46e5', letterSpacing: '0.4px' }}>GSTR-7 COMPLIANCE</span>
                         </div>
 
-                        {/* GSTR-1 Section */}
-                        <div style={{ padding: '0.6rem 0', borderBottom: '1px dotted #e2e8f0' }}>
-                            <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 700, marginBottom: '0.1rem' }}>GSTR-1 Filing Delay</div>
-                            <DelayBadge count={gst.delayCountGstr1 ?? 0} />
-                        </div>
-
-                        {/* GSTR-3B Section */}
-                        <div style={{ padding: '0.6rem 0', borderBottom: '1px dotted #e2e8f0' }}>
-                            <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 700, marginBottom: '0.1rem' }}>GSTR-3B Filing Delay</div>
-                            <DelayBadge count={gst.delayCountGstr3b ?? 0} />
-                        </div>
-
-                        {/* Last Updated Section */}
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.6rem 0', color: '#94a3b8' }}>
-                             <History size={14} />
-                             <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                <span style={{ fontSize: '0.6rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.02em' }}>Last Updated</span>
-                                <span style={{ fontSize: '0.65rem', fontWeight: 600, color: '#64748b' }}>
-                                    {gst.scoreCalculatedAt 
-                                        ? new Date(gst.scoreCalculatedAt).toLocaleString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }).toLowerCase()
-                                        : 'Never'}
-                                </span>
-                             </div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Column 3 */}
-                <div style={{ padding: '0.65rem 0.75rem' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', borderBottom: '1px solid #e2e8f0', paddingBottom: '0.5rem' }}>
-                        <div style={{ background: '#f5f3ff', padding: '0.35rem', borderRadius: '6px', display: 'flex' }}>
-                            <FileText size={18} color="#7c3aed" />
-                        </div>
-                        <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#7c3aed', letterSpacing: '0.5px' }}>GSTR-7 COMPLIANCE</span>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0' }}>
-                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.45rem 0', borderBottom: '1px dotted #e2e8f0' }}>
-                            <span style={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>GSTR 7</span>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 0', borderBottom: '1px solid #f1f5f9' }}>
+                            <span style={{ fontSize: '0.74rem', color: '#475569', fontWeight: 600 }}>GSTR 7</span>
                             {hasGstd ? (
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.2rem' }}>
-                                    <span style={{ fontSize: '0.62rem', fontWeight: 700, color: '#16a34a', wordBreak: 'break-all', textAlign: 'right', maxWidth: '100px', lineHeight: '1.2' }}>{gst.gstdNo}</span>
-                                    <button onClick={handleCopyGstr7} title="Copy GSTR-7 No."
-                                        style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem', display: 'inline-flex', color: '#9ca3af' }}>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', fontSize: '0.72rem', fontWeight: 700, color: '#0369a1' }}>
+                                    {gst.gstdNo}
+                                    <button
+                                        onClick={(e) => handleCopy(e, gst.gstdNo, setCopiedGstr7)}
+                                        title="Copy GSTR-7 No."
+                                        style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem', display: 'inline-flex', color: '#94a3b8' }}
+                                    >
                                         {copiedGstr7 ? <Check size={11} color="#16a34a" /> : <Copy size={11} />}
                                     </button>
-                                </div>
+                                </span>
                             ) : (
-                                <span style={{ background: gstr7Display.gstr7.bg, color: gstr7Display.gstr7.color, padding: '0.1rem 0.4rem', borderRadius: '4px', fontSize: '0.62rem', fontWeight: 700, border: `1px solid ${gstr7Display.gstr7.border}` }}>
+                                <span
+                                    style={{
+                                        background: gstr7Display.gstr7.bg,
+                                        color: gstr7Display.gstr7.color,
+                                        padding: '0.12rem 0.5rem',
+                                        borderRadius: '6px',
+                                        fontSize: '0.68rem',
+                                        fontWeight: 700,
+                                        border: `1px solid ${gstr7Display.gstr7.border}`
+                                    }}
+                                >
                                     {gstr7Display.gstr7.text}
                                 </span>
                             )}
                         </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.45rem 0', borderBottom: '1px dotted #e2e8f0' }}>
-                            <span style={{ fontSize: '0.72rem', color: '#475569', fontWeight: 700 }}>Status</span>
-                            <span style={{
-                                background: gstr7Display.status.bg, color: gstr7Display.status.color,
-                                padding: '0.15rem 0.5rem', borderRadius: '4px', fontSize: '0.7rem', fontWeight: 700,
-                                border: `1px solid ${gstr7Display.status.border}`,
-                                whiteSpace: 'normal', wordBreak: 'break-word', textAlign: 'right', maxWidth: '70%', lineHeight: '1.2'
-                            }}>
+
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 0', borderBottom: '1px solid #f1f5f9' }}>
+                            <span style={{ fontSize: '0.74rem', color: '#475569', fontWeight: 600 }}>Status</span>
+                            <span
+                                style={{
+                                    background: gstr7Display.status.bg,
+                                    color: gstr7Display.status.color,
+                                    padding: '0.15rem 0.55rem',
+                                    borderRadius: '999px',
+                                    fontSize: '0.7rem',
+                                    fontWeight: 700,
+                                    border: `1px solid ${gstr7Display.status.border}`,
+                                    textAlign: 'right'
+                                }}
+                            >
                                 {gstr7Display.status.text}
                             </span>
                         </div>
-                        <div style={{ padding: '0.6rem 0', borderBottom: '1px dotted #e2e8f0' }}>
-                            {!hasFilingData ? null : (
-                                <>
-                                    <div style={{ display: 'flex', gap: '1.25rem' }}>
-                                        <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                            <span style={{ fontSize: '0.6rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>Missed</span>
-                                            <span style={{ fontSize: '0.85rem', fontWeight: 800, color: (!gst.gstr7MissedCount || gst.gstr7MissedCount === 0) ? '#16a34a' : '#dc2626' }}>{gst.gstr7MissedCount || 0}</span>
-                                        </div>
-                                        <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                            <span style={{ fontSize: '0.6rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>Delayed</span>
-                                            <span style={{ fontSize: '0.85rem', fontWeight: 800, color: (!gst.gstr7DelayCount || gst.gstr7DelayCount === 0) ? '#16a34a' : '#d97706' }}>{gst.gstr7DelayCount || 0}</span>
+
+                        {hasFilingData && (
+                            <>
+                                <div style={{ display: 'flex', gap: '2rem', padding: '0.5rem 0', borderBottom: '1px solid #f1f5f9' }}>
+                                    <div>
+                                        <div style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>Missed</div>
+                                        <div style={{ fontSize: '0.9rem', fontWeight: 800, color: (!gst.gstr7MissedCount || gst.gstr7MissedCount === 0) ? '#16a34a' : '#dc2626' }}>
+                                            {gst.gstr7MissedCount || 0}
                                         </div>
                                     </div>
-
-                                    <div style={{ marginTop: '0.2rem', paddingTop: '0.4rem', borderTop: '1px dashed #e2e8f0', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                            <Calendar size={11} color="#94a3b8" />
-                                            <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                                <span style={{ fontSize: '0.55rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>Last Filled Month</span>
-                                                <span style={{ fontSize: '0.65rem', color: '#475569', fontWeight: 600 }}>
-                                                    {gst.gstr7LastReturnPeriod ? formatPeriod(gst.gstr7LastReturnPeriod) : 'N/A'}
-                                                </span>
-                                            </div>
-                                        </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                                            <History size={11} color="#94a3b8" />
-                                            <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                                <span style={{ fontSize: '0.55rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>Last Updated</span>
-                                                <span style={{ fontSize: '0.65rem', color: '#475569', fontWeight: 600 }}>
-                                                    {gst.gstr7LastUpdated ? new Date(gst.gstr7LastUpdated).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true }) : 'Never'}
-                                                </span>
-                                            </div>
+                                    <div>
+                                        <div style={{ fontSize: '0.62rem', color: '#64748b', fontWeight: 700, textTransform: 'uppercase' }}>Delayed</div>
+                                        <div style={{ fontSize: '0.9rem', fontWeight: 800, color: (!gst.gstr7DelayCount || gst.gstr7DelayCount === 0) ? '#16a34a' : '#d97706' }}>
+                                            {gst.gstr7DelayCount || 0}
                                         </div>
                                     </div>
-                                </>
-                            )}
-                        </div>
+                                </div>
 
-                        {/* View Monthly Filing button — always visible, disabled if not applicable */}
-                        <button
-                            onClick={(e) => { e.stopPropagation(); if (hasGstd) setShowTimeline(!showTimeline); }}
-                            title={hasGstd ? (showTimeline ? 'Hide monthly filing history' : 'View monthly filing history') : 'Only available for GSTR-7 applicable GSTINs'}
-                            style={{
-                                marginTop: '0.3rem',
-                                width: '100%',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                gap: '0.3rem',
-                                padding: '0.35rem 0.5rem',
-                                borderRadius: '6px',
-                                fontSize: '0.62rem',
-                                fontWeight: 700,
-                                fontFamily: 'inherit',
-                                border: hasGstd ? '1px solid #c4b5fd' : '1px solid #e5e7eb',
-                                background: hasGstd
-                                    ? (showTimeline ? 'linear-gradient(135deg, #7c3aed, #6d28d9)' : '#f5f3ff')
-                                    : '#f9fafb',
-                                color: hasGstd ? (showTimeline ? 'white' : '#7c3aed') : '#9ca3af',
-                                cursor: hasGstd ? 'pointer' : 'not-allowed',
-                                transition: 'all 0.2s ease',
-                                boxShadow: hasGstd && showTimeline ? '0 2px 8px rgba(124,58,237,0.3)' : 'none',
-                            }}
-                        >
-                            <History size={11} />
-                            {showTimeline ? 'Hide Filing History' : 'View Monthly Filing'}
-                        </button>
+                                <div style={{ padding: '0.45rem 0', borderBottom: '1px solid #f1f5f9' }}>
+                                    <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 500 }}>Last filled month</div>
+                                    <div style={{ fontSize: '0.8rem', color: '#0f172a', fontWeight: 700, marginTop: '0.1rem' }}>
+                                        {gst.gstr7LastReturnPeriod ? formatPeriod(gst.gstr7LastReturnPeriod) : 'N/A'}
+                                    </div>
+                                </div>
+
+                                <div style={{ padding: '0.45rem 0' }}>
+                                    <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 500 }}>Last updated</div>
+                                    <div style={{ fontSize: '0.78rem', color: '#0f172a', fontWeight: 700, marginTop: '0.1rem' }}>
+                                        {formatTimestamp(gst.gstr7LastUpdated)}
+                                    </div>
+                                </div>
+                            </>
+                        )}
                     </div>
+
+                    <button
+                        onClick={(e) => openHistoryTab(e, hasGstd ? 'GSTR-7' : 'GSTR-1')}
+                        style={{
+                            marginTop: '0.65rem',
+                            width: '100%',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.35rem',
+                            padding: '0.45rem 0.6rem',
+                            borderRadius: '8px',
+                            fontSize: '0.74rem',
+                            fontWeight: 600,
+                            fontFamily: 'inherit',
+                            border: '1px solid #cbd5e1',
+                            background: showHistory ? '#f8fafc' : 'white',
+                            color: '#1e293b',
+                            cursor: 'pointer'
+                        }}
+                    >
+                        {showHistory ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                        {showHistory ? 'Hide filing history' : 'View filing history'}
+                    </button>
                 </div>
             </div>
 
-            {/* ── TIMELINE ── */}
-            {showTimeline && (
-                <div onClick={(e) => e.stopPropagation()} style={{ borderTop: '1px solid #f3f4f6' }}>
-                    <Gstr7Timeline gstin={gst.gstin} onClose={() => setShowTimeline(false)} />
-                </div>
-            )}
+            {/* ── INLINE EXPANDABLE 12-MONTH FILING HISTORY PANEL ── */}
+            {showHistory && (
+                <div
+                    onClick={(e) => e.stopPropagation()}
+                    style={{
+                        borderTop: '1px solid #e2e8f0',
+                        padding: '0.9rem 1.1rem',
+                        background: '#ffffff'
+                    }}
+                >
+                    <div
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            flexWrap: 'wrap',
+                            gap: '0.6rem',
+                            marginBottom: '0.75rem'
+                        }}
+                    >
+                        <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#0f172a' }}>
+                            {activeHistoryTab} filing history{' '}
+                            <span style={{ fontWeight: 500, color: '#64748b', fontSize: '0.8rem' }}>(last 12 months)</span>
+                        </div>
 
-            {/* ── FOOTER ── */}
-            {riskInsight && (
-                <div style={{ background: riskInsight.bg, borderTop: `1px solid ${riskInsight.border}`, padding: '0.45rem 0.75rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Lightbulb size={12} color={riskInsight.iconColor} />
-                    <div style={{ fontSize: '0.65rem', color: riskInsight.textColor, fontWeight: 500, lineHeight: 1.3, flex: 1 }}>
-                        <strong style={{ textTransform: 'uppercase', fontSize: '0.58rem', display: 'block' }}>Insight:</strong>
-                        {riskInsight.msg}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                            {['GSTR-1', 'GSTR-3B', 'GSTR-7'].map((tab) => {
+                                const isActive = activeHistoryTab === tab;
+                                return (
+                                    <button
+                                        key={tab}
+                                        onClick={(e) => { e.stopPropagation(); setActiveHistoryTab(tab); }}
+                                        style={{
+                                            padding: '0.32rem 0.7rem',
+                                            borderRadius: '7px',
+                                            fontSize: '0.74rem',
+                                            fontWeight: 700,
+                                            cursor: 'pointer',
+                                            fontFamily: 'inherit',
+                                            border: isActive ? '1px solid #0f172a' : '1px solid #e2e8f0',
+                                            background: isActive ? '#ffffff' : '#f8fafc',
+                                            color: isActive ? '#0f172a' : '#475569'
+                                        }}
+                                    >
+                                        {tab}
+                                    </button>
+                                );
+                            })}
+                            <button
+                                onClick={(e) => { e.stopPropagation(); setShowHistory(false); }}
+                                title="Collapse filing history"
+                                style={{
+                                    padding: '0.3rem',
+                                    borderRadius: '6px',
+                                    border: '1px solid #e2e8f0',
+                                    background: 'white',
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    color: '#64748b'
+                                }}
+                            >
+                                <ChevronUp size={14} />
+                            </button>
+                        </div>
                     </div>
+
+                    {activeHistoryTab === 'GSTR-7' && !hasGstd ? (
+                        <div style={{ padding: '0.9rem', borderRadius: '8px', border: '1px dashed #cbd5e1', background: '#f8fafc', fontSize: '0.78rem', color: '#64748b', textAlign: 'center' }}>
+                            GSTR-7 filing history is only available once TDS applicability & GSTD number are linked for this vendor.
+                        </div>
+                    ) : activeHistoryTab === 'GSTR-7' && gstr7Loading ? (
+                        <div style={{ textAlign: 'center', padding: '1.25rem' }}>
+                            <span className="spinner" />
+                        </div>
+                    ) : activeHistoryTab === 'GSTR-7' && gstr7Error ? (
+                        <div style={{ textAlign: 'center', padding: '0.9rem', color: '#dc2626', fontSize: '0.78rem' }}>
+                            Failed to load GSTR-7 filing history.
+                        </div>
+                    ) : activeHistoryTab === 'GSTR-7' && activeMonthCols.length === 0 ? (
+                        <div style={{ padding: '0.9rem', borderRadius: '8px', border: '1px dashed #fde68a', background: '#fffbeb', fontSize: '0.78rem', color: '#92400e', textAlign: 'center' }}>
+                            No monthly GSTR-7 filing history has been imported yet for this vendor.
+                        </div>
+                    ) : (
+                        <>
+                            <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                                <table style={{ width: '100%', minWidth: '640px', borderCollapse: 'collapse', textAlign: 'center', fontSize: '0.74rem' }}>
+                                    <thead>
+                                        <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
+                                            <th style={{ textAlign: 'left', padding: '0.55rem 0.75rem', color: '#475569', fontWeight: 700, borderRight: '1px solid #e2e8f0', minWidth: '72px' }}>
+                                                Month
+                                            </th>
+                                            {activeMonthCols.map((col, idx) => (
+                                                <th key={idx} style={{ padding: '0.45rem 0.4rem', fontWeight: 700, color: '#0f172a', borderRight: idx < activeMonthCols.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
+                                                    <div>{col.label}</div>
+                                                    <div style={{ fontSize: '0.64rem', fontWeight: 500, color: '#64748b' }}>{col.year}</div>
+                                                </th>
+                                            ))}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr style={{ borderBottom: activeHistoryTab === 'GSTR-7' ? '1px solid #f1f5f9' : 'none' }}>
+                                            <td style={{ textAlign: 'left', padding: '0.6rem 0.75rem', color: '#475569', fontWeight: 600, background: '#f8fafc', borderRight: '1px solid #e2e8f0' }}>
+                                                Status
+                                            </td>
+                                            {activeMonthCols.map((col, idx) => (
+                                                <td key={idx} style={{ padding: '0.6rem 0.4rem', borderRight: idx < activeMonthCols.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
+                                                    {renderStatusSquare(col.status)}
+                                                </td>
+                                            ))}
+                                        </tr>
+                                        {activeHistoryTab === 'GSTR-7' && (
+                                            <tr>
+                                                <td style={{ textAlign: 'left', padding: '0.45rem 0.75rem', color: '#475569', fontWeight: 600, background: '#f8fafc', borderRight: '1px solid #e2e8f0' }}>
+                                                    Filed on
+                                                </td>
+                                                {activeMonthCols.map((col, idx) => (
+                                                    <td key={idx} style={{ padding: '0.45rem 0.4rem', color: '#64748b', fontSize: '0.68rem', borderRight: idx < activeMonthCols.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
+                                                        {col.filedOn || '-'}
+                                                    </td>
+                                                ))}
+                                            </tr>
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '1.1rem', flexWrap: 'wrap', marginTop: '0.55rem', fontSize: '0.72rem', color: '#475569' }}>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                                    {renderStatusSquare('on_time')} Filed on time
+                                </span>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                                    {renderStatusSquare('delayed')} Delayed
+                                </span>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                                    {renderStatusSquare('missed')} Missed
+                                </span>
+                            </div>
+                        </>
+                    )}
                 </div>
             )}
 
-          
+            {/* ── FOOTER ALERT BANNER ── */}
+            {alertBanner && (
+                <div
+                    style={{
+                        background: alertBanner.bg,
+                        borderTop: `1px solid ${alertBanner.border}`,
+                        padding: '0.55rem 1.1rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.5rem'
+                    }}
+                >
+                    {alertBanner.isWarn ? (
+                        <AlertCircle size={14} color={alertBanner.iconColor} style={{ flexShrink: 0 }} />
+                    ) : (
+                        <CheckCircle size={14} color={alertBanner.iconColor} style={{ flexShrink: 0 }} />
+                    )}
+                    <span style={{ fontSize: '0.76rem', color: alertBanner.textColor, fontWeight: 500, lineHeight: 1.35 }}>
+                        {alertBanner.msg}
+                    </span>
+                </div>
+            )}
         </div>
     );
 };
