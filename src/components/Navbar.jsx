@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { User, ShieldAlert, Settings, FileText, Shield, ChevronDown, Users, Receipt, Layers } from 'lucide-react';
+import { User, ShieldAlert, Settings, FileText, Shield, ChevronDown, Users, Receipt, Layers, ArrowLeft } from 'lucide-react';
 import UserProfileModal from './UserProfileModal';
 import SettingsModal from './SettingsModal';
 
@@ -92,22 +92,57 @@ const Navbar = ({ onRecalculateAll, isRecalculating, currentUser, onLogout, show
                     font-size: 0.75rem; font-weight: 800; color: white;
                     flex-shrink: 0;
                 }
+                .app-navbar {
+                    position: sticky; top: 0; z-index: 100;
+                    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;
+                    padding: 0.45rem 1.25rem;
+                    min-height: 58px;
+                    gap: 0.5rem;
+                    backdrop-filter: blur(16px);
+                    -webkit-backdrop-filter: blur(16px);
+                    transition: all 0.3s ease;
+                    max-width: 100%;
+                }
+                .navbar-actions-wrap {
+                    display: flex;
+                    align-items: center;
+                    gap: 0.45rem;
+                    flex-wrap: wrap;
+                    justify-content: flex-end;
+                    min-width: 0;
+                }
+                @media (max-width: 1100px) {
+                    .navbar-btn {
+                        padding: 0.4rem 0.65rem;
+                        font-size: 0.78rem;
+                    }
+                }
+                @media (max-width: 640px) {
+                    .app-navbar {
+                        padding: 0.45rem 0.75rem;
+                        gap: 0.4rem;
+                    }
+                    .navbar-btn {
+                        padding: 0.42rem 0.52rem;
+                    }
+                    .user-pill {
+                        padding: 0.25rem 0.5rem 0.25rem 0.25rem;
+                        gap: 0.35rem;
+                    }
+                }
+                @media (max-width: 420px) {
+                    .navbar-brand-sub {
+                        display: none;
+                    }
+                }
             `}</style>
 
-            <nav style={{
-                position: 'sticky', top: 0, zIndex: 100,
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap',
-                padding: '0.45rem 1.25rem',
-                minHeight: '58px',
-                gap: '0.5rem',
+            <nav className="app-navbar" style={{
                 background: scrolled
                     ? 'rgba(255,255,255,0.92)'
                     : 'rgba(255,255,255,0.97)',
-                backdropFilter: 'blur(16px)',
-                WebkitBackdropFilter: 'blur(16px)',
                 borderBottom: scrolled ? '1px solid rgba(226,232,240,0.9)' : '1px solid rgba(226,232,240,0.6)',
                 boxShadow: scrolled ? '0 4px 20px -2px rgba(0,0,0,0.08)' : '0 1px 4px rgba(0,0,0,0.04)',
-                transition: 'all 0.3s ease',
             }}>
                 {/* Brand */}
                 <div
@@ -124,12 +159,12 @@ const Navbar = ({ onRecalculateAll, isRecalculating, currentUser, onLogout, show
                     </div>
                     <div>
                         <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#1e1b4b', lineHeight: 1, letterSpacing: '-0.3px' }}>GRC Manager</div>
-                        <div style={{ fontSize: '0.58rem', color: '#7c3aed', fontWeight: 700, letterSpacing: '1px', textTransform: 'uppercase' }}>Score & Compliance</div>
+                        <div className="navbar-brand-sub" style={{ fontSize: '0.58rem', color: '#7c3aed', fontWeight: 700, letterSpacing: '1px', textTransform: 'uppercase' }}>Score & Compliance</div>
                     </div>
                 </div>
 
                 {/* Actions */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                <div className="navbar-actions-wrap">
                     {currentUser ? (
                         <>
                             {/* All Vendors (One Report) Navigation Button */}
@@ -209,7 +244,8 @@ const Navbar = ({ onRecalculateAll, isRecalculating, currentUser, onLogout, show
                                     onClick={() => navigate('/')}
                                     title="Back to Dashboard"
                                 >
-                                    ← Dashboard
+                                    <ArrowLeft size={15} />
+                                    <span className="btn-text">Dashboard</span>
                                 </button>
                             )}
 

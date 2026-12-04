@@ -178,7 +178,7 @@ const SuperAdmin = ({ currentUser, isTab }) => {
                 <h3>Add New User</h3>
                 <hr style={{ margin: '1rem 0', borderColor: 'var(--border-color)' }} />
                 <form onSubmit={handleCreateUser}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                    <div className="responsive-grid-2" style={{ gap: '1rem' }}>
                         <div className="input-group">
                             <label>Name *</label>
                             <input

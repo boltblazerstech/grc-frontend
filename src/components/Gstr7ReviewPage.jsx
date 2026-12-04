@@ -247,14 +247,16 @@ const Gstr7ReviewPage = () => {
     );
 
   return (
-    <div style={{ padding: "2rem" }}>
+    <div className="page-shell-padded">
       {/* Header */}
       <div
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          marginBottom: "2rem",
+          flexWrap: "wrap",
+          gap: "0.75rem",
+          marginBottom: "1.5rem",
         }}
       >
         <h2
@@ -459,12 +461,12 @@ const Gstr7ReviewPage = () => {
                     gap: "0.75rem",
                   }}
                 >
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", flex: 1 }}>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1.2fr 1.5fr", gap: "1.5rem" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", flex: 1, minWidth: 0 }}>
+                    <div className="review-card-grid">
                       {/* Left: Basic Info */}
-                      <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", borderRight: "1px solid var(--border-color)", paddingRight: "1rem" }}>
+                      <div className="review-col-divider" style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
                         <div>
-                          <div style={{ display: "flex", alignItems: "baseline", gap: "8px" }}>
+                          <div style={{ display: "flex", alignItems: "baseline", gap: "8px", flexWrap: "wrap" }}>
                             <h3 style={{ margin: 0, fontSize: "1.05rem", color: "var(--primary-color)", fontFamily: "'Roboto Mono', monospace" }}>
                               {rev.gstin}
                             </h3>
@@ -487,7 +489,7 @@ const Gstr7ReviewPage = () => {
                       </div>
 
                       {/* Middle: GST Compliance */}
-                      <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem", borderRight: "1px solid var(--border-color)", paddingRight: "1rem" }}>
+                      <div className="review-col-divider" style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
                         <div style={{ fontSize: "0.7rem", fontWeight: 800, color: "var(--primary-color)", letterSpacing: "0.5px", textTransform: "uppercase", marginBottom: "0.1rem" }}>
                           GST Compliance
                         </div>
@@ -531,9 +533,9 @@ const Gstr7ReviewPage = () => {
                             <input type="number" value={summaryOverrides[rev.id]?.missedCount ?? 0} onChange={(e) => handleSummaryChange(rev.id, "missedCount", parseInt(e.target.value) || 0)} style={{ width: "30px", border: "none", background: "transparent", fontWeight: 700, color: "#721c24", outline: "none" }} />
                           </div>
                         </div>
-                        <div style={{ display: "flex", alignItems: "center", background: "#e2e3e5", color: "#383d41", padding: "0.2rem 0.5rem", borderRadius: "6px", fontSize: "0.75rem" }}>
-                          <span style={{ fontWeight: 600, marginRight: "6px" }}>Status:</span>
-                          <select value={summaryOverrides[rev.id]?.summaryStatus || "NA"} onChange={(e) => handleSummaryChange(rev.id, "summaryStatus", e.target.value)} style={{ border: "none", background: "transparent", fontWeight: 700, color: "#383d41", outline: "none", cursor: "pointer" }}>
+                        <div style={{ display: "flex", alignItems: "center", background: "#e2e3e5", color: "#383d41", padding: "0.2rem 0.5rem", borderRadius: "6px", fontSize: "0.75rem", maxWidth: "100%" }}>
+                          <span style={{ fontWeight: 600, marginRight: "6px", flexShrink: 0 }}>Status:</span>
+                          <select value={summaryOverrides[rev.id]?.summaryStatus || "NA"} onChange={(e) => handleSummaryChange(rev.id, "summaryStatus", e.target.value)} style={{ border: "none", background: "transparent", fontWeight: 700, color: "#383d41", outline: "none", cursor: "pointer", minWidth: 0, maxWidth: "100%" }}>
                             <option value="Regular without delay">Regular</option>
                             <option value="Regular with Delay">Regular with delay</option>
                             <option value="Missed">Missed</option>

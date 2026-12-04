@@ -30,12 +30,14 @@ const AdminCenter = ({ currentUser }) => {
             <div style={{ 
                 display: 'flex', 
                 gap: '0.5rem', 
-                marginBottom: '2rem', 
+                marginBottom: '1.5rem', 
                 background: '#f1f5f9', 
                 padding: '0.4rem', 
                 borderRadius: '14px',
                 border: '1px solid #e2e8f0',
                 width: 'fit-content',
+                maxWidth: '100%',
+                flexWrap: 'wrap',
                 boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.02)'
             }}>
                 {tabs.map(tab => (
@@ -45,8 +47,11 @@ const AdminCenter = ({ currentUser }) => {
                         style={{
                             display: 'flex',
                             alignItems: 'center',
-                            gap: '0.6rem',
-                            padding: '0.75rem 1.5rem',
+                            justifyContent: 'center',
+                            flex: '1 1 auto',
+                            gap: '0.5rem',
+                            padding: '0.65rem 1rem',
+                            whiteSpace: 'nowrap',
                             borderRadius: '10px',
                             border: 'none',
                             cursor: 'pointer',

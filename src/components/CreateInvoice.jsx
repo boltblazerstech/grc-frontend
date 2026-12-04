@@ -514,11 +514,16 @@ export default function CreateInvoice({ currentUser, onBack }) {
           padding: 2rem 1.5rem 4rem 1.5rem;
           font-family: 'Outfit', sans-serif;
           color: #0f172a;
+          box-sizing: border-box;
+          max-width: 100%;
+          overflow-x: hidden;
         }
 
         .invoice-container {
           max-width: 1200px;
           margin: 0 auto;
+          width: 100%;
+          min-width: 0;
         }
 
         /* Top Bar */
@@ -705,15 +710,14 @@ export default function CreateInvoice({ currentUser, onBack }) {
         /* Two Column Grid */
         .invoice-editor-grid {
           display: grid;
-          grid-template-columns: 1fr 1fr;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
           gap: 1.5rem;
           margin-bottom: 2rem;
+          min-width: 0;
         }
 
-        @media (max-width: 900px) {
-          .invoice-editor-grid {
-            grid-template-columns: 1fr;
-          }
+        .invoice-editor-grid > * {
+          min-width: 0;
         }
 
         .form-section-card {
@@ -725,6 +729,9 @@ export default function CreateInvoice({ currentUser, onBack }) {
           display: flex;
           flex-direction: column;
           gap: 1.1rem;
+          min-width: 0;
+          max-width: 100%;
+          box-sizing: border-box;
         }
 
         .section-header-title {
@@ -733,6 +740,7 @@ export default function CreateInvoice({ currentUser, onBack }) {
           color: #0f172a;
           display: flex;
           align-items: center;
+          flex-wrap: wrap;
           gap: 0.5rem;
           border-bottom: 1px solid #f1f5f9;
           padding-bottom: 0.75rem;
@@ -740,14 +748,17 @@ export default function CreateInvoice({ currentUser, onBack }) {
 
         .form-row-2col {
           display: grid;
-          grid-template-columns: 1fr 1fr;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
           gap: 1rem;
+          min-width: 0;
         }
 
         .form-field {
           display: flex;
           flex-direction: column;
           gap: 0.35rem;
+          min-width: 0;
+          max-width: 100%;
         }
 
         .form-field label {
@@ -759,6 +770,10 @@ export default function CreateInvoice({ currentUser, onBack }) {
         }
 
         .form-field input, .form-field textarea, .form-field select {
+          width: 100%;
+          min-width: 0;
+          max-width: 100%;
+          box-sizing: border-box;
           padding: 0.65rem 0.85rem;
           border-radius: 10px;
           border: 1px solid #cbd5e1;
@@ -1027,11 +1042,14 @@ export default function CreateInvoice({ currentUser, onBack }) {
 
         .recent-search-box {
           position: relative;
-          min-width: 260px;
+          flex: 1 1 220px;
+          min-width: 0;
+          max-width: 340px;
         }
 
         .recent-search-box input {
           width: 100%;
+          box-sizing: border-box;
           padding: 0.5rem 0.85rem 0.5rem 2.2rem;
           border: 1px solid #cbd5e1;
           border-radius: 8px;
@@ -1040,6 +1058,67 @@ export default function CreateInvoice({ currentUser, onBack }) {
           color: #0f172a;
           background: #ffffff;
           outline: none;
+        }
+
+        @media (max-width: 900px) {
+          .invoice-editor-grid {
+            grid-template-columns: minmax(0, 1fr);
+          }
+        }
+
+        @media (max-width: 640px) {
+          .create-invoice-wrapper {
+            padding: 0.85rem 0.75rem 2.5rem;
+          }
+          .invoice-header-bar {
+            margin-bottom: 1rem;
+          }
+          .page-title-box h1 {
+            font-size: 1.25rem;
+          }
+          .page-title-box p {
+            font-size: 0.8rem;
+          }
+          .search-card,
+          .form-section-card,
+          .summary-card,
+          .recent-card {
+            padding: 1rem;
+            border-radius: 14px;
+          }
+          .form-row-2col {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 0.85rem;
+          }
+          .invoice-nav-tabs {
+            flex-wrap: wrap;
+            gap: 0.4rem;
+          }
+          .nav-tab-btn {
+            flex: 1 1 auto;
+            justify-content: center;
+            padding: 0.55rem 0.7rem;
+            font-size: 0.82rem;
+            white-space: nowrap;
+          }
+          .invoice-tab-sub {
+            display: none;
+          }
+          .recent-search-box {
+            max-width: 100%;
+          }
+          .invoice-actions-footer {
+            justify-content: stretch;
+          }
+          .btn-download-pdf,
+          .btn-download-docx {
+            width: 100%;
+            justify-content: center;
+          }
+          .search-item {
+            flex-wrap: wrap;
+            gap: 0.45rem;
+          }
         }
 
         .recent-search-box input:focus {
@@ -1295,7 +1374,7 @@ export default function CreateInvoice({ currentUser, onBack }) {
             className={`nav-tab-btn ${activeTab === 'recent' ? 'active' : ''}`}
             onClick={() => { setActiveTab('recent'); loadRecentInvoices(); }}
           >
-            <Clock size={17} /> Recent Invoices (Previous 2 Months & Current)
+            <Clock size={17} /> Recent Invoices<span className="invoice-tab-sub"> (Previous 2 Months & Current)</span>
             {recentInvoices.length > 0 && (
               <span className="tab-badge">{recentInvoices.length}</span>
             )}
@@ -1592,9 +1671,11 @@ export default function CreateInvoice({ currentUser, onBack }) {
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: '0.75rem'
+              flexWrap: 'wrap',
+              gap: '0.75rem',
+              minWidth: 0
             }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0, flex: '1 1 190px' }}>
                 {customerLogoInfo.hasLogo ? (
                   <div style={{
                     width: '60px',

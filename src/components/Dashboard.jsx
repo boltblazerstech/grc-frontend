@@ -1387,7 +1387,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
               minWidth: 0,
             }}
           >
-            <div style={{ flex: "1 1 260px", minWidth: "200px", position: "relative" }}>
+            <div style={{ flex: "1 1 220px", minWidth: 0, width: "100%", position: "relative" }}>
               <Search
                 size={16}
                 style={{
@@ -1634,7 +1634,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
                 <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
                   SCORE
                 </span>
-                <div style={{ display: "inline-flex", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
+                <div style={{ display: "inline-flex", flexWrap: "wrap", maxWidth: "100%", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
                   {[
                     { id: "all", label: "All", activeBg: "#00bfff", activeColor: "#ffffff" },
                     { id: "watch", label: ">30 Watch", dot: "var(--danger-color)", activeBg: "#fee2e2", activeColor: "#b91c1c" },
@@ -1672,11 +1672,11 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
               </div>
 
               {/* Turnover Segmented Filter */}
-              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
                 <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
                   TURNOVER
                 </span>
-                <div style={{ display: "inline-flex", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
+                <div style={{ display: "inline-flex", flexWrap: "wrap", maxWidth: "100%", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
                   {[
                     { id: "all", label: "All", activeBg: "#00bfff", activeColor: "#ffffff" },
                     { id: "below3", label: "₹ ≤ 3 Cr", activeBg: "#ede9fe", activeColor: "#6d28d9" },
@@ -1710,7 +1710,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
                 <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
                   SOURCE
                 </span>
-                <div style={{ display: "inline-flex", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
+                <div style={{ display: "inline-flex", flexWrap: "wrap", maxWidth: "100%", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
                   {[
                     { id: "all", label: "All", activeBg: "#00bfff", activeColor: "#ffffff" },
                     { id: "api", label: "API", activeBg: "#dbeafe", activeColor: "#1e40af" },
@@ -2259,7 +2259,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
                   borderRadius: "0 0 8px 8px",
                   padding: "1.25rem",
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 270px), 1fr))",
                   gap: "1rem",
                 }}
               >

@@ -58,6 +58,28 @@ const formatPeriod = (period) => {
     return period;
 };
 
+const formatApiAlertMsg = (rawMsg) => {
+    if (!rawMsg) return null;
+    const text = String(rawMsg).trim();
+    const jsonStart = text.indexOf('{');
+    if (jsonStart >= 0) {
+        try {
+            const parsed = JSON.parse(text.slice(jsonStart));
+            const prefix = text.slice(0, jsonStart).replace(/:\s*$/, '').trim();
+            const errMsg = parsed?.error?.message || parsed?.message;
+            const errCode = parsed?.error_cd;
+            const notBilled = parsed?.billable === 'N' ? 'not billed' : null;
+            if (errMsg) {
+                const details = [errCode, notBilled].filter(Boolean).join(', ');
+                return `${prefix ? `${prefix}: ` : ''}${errMsg}${details ? ` (${details})` : ''}. Please retry.`;
+            }
+        } catch {
+            // Fall through to raw string if snippet is truncated JSON
+        }
+    }
+    return text;
+};
+
 const formatTimestamp = (ts, locale = 'en-GB') => {
     if (!ts) return 'Never';
     const d = new Date(ts);
@@ -526,7 +548,7 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                     flexWrap: 'wrap'
                 }}
             >
-                <div style={{ display: 'flex', gap: '0.75rem', flex: 1, minWidth: '240px', alignItems: 'flex-start' }}>
+                <div style={{ display: 'flex', gap: '0.75rem', flex: '1 1 200px', minWidth: 0, alignItems: 'flex-start' }}>
                     <div
                         style={{
                             width: '40px',
@@ -558,7 +580,7 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                                     {copied ? <Check size={12} color="#16a34a" /> : <Copy size={12} />}
                                 </button>
                             </span>
-                            <span style={{ color: '#cbd5e1', fontSize: '0.75rem' }}>|</span>
+                            <span className="gstin-pan-sep">|</span>
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem', fontSize: '0.75rem', fontWeight: 600, color: '#64748b' }}>
                                 PAN: {panValue}
                                 <button
@@ -805,8 +827,8 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                 )}
 
                 {msmeActionMsg && (
-                    <div style={{ marginTop: '0.3rem', fontSize: '0.7rem', color: '#b45309', fontWeight: 600 }}>
-                        {msmeActionMsg}
+                    <div style={{ marginTop: '0.35rem', fontSize: '0.7rem', color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '6px', padding: '0.35rem 0.55rem', fontWeight: 600, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
+                        {formatApiAlertMsg(msmeActionMsg)}
                     </div>
                 )}
             </div>
@@ -814,7 +836,7 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
             {/* ── 3-COLUMN BODY ── */}
             <div className="gst-card-cols" style={{ borderTop: '1px solid #f1f5f9' }}>
                 {/* Column 1: VENDOR PROFILE */}
-                <div style={{ padding: '0.85rem 1rem', borderRight: '1px solid #f1f5f9' }}>
+                <div className="gst-card-col" style={{ padding: '0.85rem 1rem' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem', paddingBottom: '0.45rem', borderBottom: '1px solid #f1f5f9' }}>
                         <User size={14} color="#2563eb" />
                         <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#2563eb', letterSpacing: '0.4px' }}>VENDOR PROFILE</span>
@@ -828,9 +850,9 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
 
                 {/* Column 2: GST COMPLIANCE (Green Highlight Panel) */}
                 <div
+                    className="gst-card-col"
                     style={{
                         padding: '0.85rem 1rem',
-                        borderRight: '1px solid #f1f5f9',
                         background: gstComplianceBg
                     }}
                 >
@@ -884,7 +906,7 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                 </div>
 
                 {/* Column 3: GSTR-7 COMPLIANCE */}
-                <div style={{ padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                <div className="gst-card-col-last" style={{ padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                     <div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.45rem', marginBottom: '0.5rem', paddingBottom: '0.45rem', borderBottom: '1px solid #f1f5f9' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
@@ -1000,8 +1022,8 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                         )}
 
                         {gstr7SyncMsg && (
-                            <div style={{ marginTop: '0.35rem', fontSize: '0.68rem', color: '#b45309', fontWeight: 600 }}>
-                                {gstr7SyncMsg}
+                            <div style={{ marginTop: '0.45rem', fontSize: '0.7rem', color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '6px', padding: '0.35rem 0.55rem', fontWeight: 600, wordBreak: 'break-word', overflowWrap: 'anywhere', lineHeight: 1.35 }}>
+                                {formatApiAlertMsg(gstr7SyncMsg)}
                             </div>
                         )}
                     </div>

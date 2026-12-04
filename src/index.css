@@ -24,11 +24,14 @@
   padding: 0;
 }
 
+html,
 body {
   font-family: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   background: var(--bg-color);
   color: var(--text-dark);
   line-height: 1.6;
+  max-width: 100%;
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -375,6 +378,9 @@ textarea {
 .detail-row {
   display: flex;
   justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
   margin-bottom: 0.5rem;
 }
 
@@ -384,6 +390,30 @@ textarea {
 
 .detail-value {
   font-weight: 500;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.responsive-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.page-shell-padded {
+  padding: 2rem;
+  max-width: 1200px;
+  margin: 0 auto;
+  min-width: 0;
+}
+
+.gst-card-col {
+  min-width: 0;
+  border-right: 1px solid #f1f5f9;
+}
+
+.gst-card-col-last {
+  min-width: 0;
 }
 
 /* Modal */
@@ -478,6 +508,10 @@ textarea {
 }
 
 @media (max-width: 768px) {
+  .main-content {
+    padding: 0.75rem;
+  }
+
   .dashboard-header {
     flex-direction: column;
     align-items: stretch;
@@ -506,6 +540,11 @@ textarea {
     grid-template-columns: 1fr;
   }
 
+  .gst-card-col {
+    border-right: none !important;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
   .gst-table-wrapper {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
@@ -519,6 +558,36 @@ textarea {
 
   .gst-edit-form .edit-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .responsive-grid-2 {
+    grid-template-columns: 1fr;
+  }
+
+  .page-shell-padded {
+    padding: 0.85rem 0.75rem;
+  }
+
+  .modal-overlay {
+    padding: 0.5rem;
+  }
+
+  .modal-content {
+    width: 100%;
+    max-width: 100%;
+    max-height: 94vh;
+  }
+
+  .modal-header,
+  .modal-body,
+  .modal-footer {
+    padding: 1rem;
+  }
+
+  .view-toggle {
+    flex-wrap: wrap;
   }
 }
 
@@ -721,4 +790,43 @@ textarea {
 
 .spin {
   animation: spin 1s linear infinite;
+}
+
+/* Responsive GSTR-7 Review Card Grid */
+.review-card-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.5fr);
+  gap: 1.5rem;
+}
+
+.review-col-divider {
+  border-right: 1px solid var(--border-color);
+  padding-right: 1rem;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .review-card-grid {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+
+  .review-col-divider {
+    border-right: none;
+    padding-right: 0;
+    border-bottom: 1px solid var(--border-color);
+    padding-bottom: 0.75rem;
+  }
+}
+
+/* Hide GSTIN/PAN pipe divider when PAN wraps onto a new line on mobile */
+.gstin-pan-sep {
+  color: #cbd5e1;
+  font-size: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .gstin-pan-sep {
+    display: none;
+  }
 }

@@ -2522,6 +2522,9 @@ export default function ClientVendorMapping({ currentUser }) {
           margin: 0 auto;
           font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
           color: #1e293b;
+          box-sizing: border-box;
+          width: 100%;
+          min-width: 0;
         }
 
         /* ── Primary View Tabs: All Uploaded Vendors vs Client-Wise View ── */
@@ -2826,8 +2829,9 @@ export default function ClientVendorMapping({ currentUser }) {
         /* ── Client Search Bar & Dropdown ── */
         .client-search-wrapper {
           position: relative;
-          min-width: 320px;
-          flex: 1;
+          min-width: 0;
+          flex: 1 1 220px;
+          width: 100%;
           max-width: 520px;
         }
 
@@ -2836,6 +2840,7 @@ export default function ClientVendorMapping({ currentUser }) {
           display: flex;
           align-items: center;
           width: 100%;
+          min-width: 0;
         }
 
         .client-search-icon {
@@ -2847,6 +2852,8 @@ export default function ClientVendorMapping({ currentUser }) {
 
         .client-search-input {
           width: 100%;
+          min-width: 0;
+          box-sizing: border-box;
           padding: 0.65rem 2.2rem 0.65rem 2.6rem;
           font-family: inherit;
           font-size: 0.92rem;
@@ -3678,6 +3685,9 @@ export default function ClientVendorMapping({ currentUser }) {
           align-items: center;
           flex-wrap: wrap;
           gap: 1rem;
+          box-sizing: border-box;
+          max-width: 100%;
+          min-width: 0;
         }
 
         .search-and-filters {
@@ -3685,18 +3695,23 @@ export default function ClientVendorMapping({ currentUser }) {
           align-items: center;
           gap: 0.75rem;
           flex-wrap: wrap;
-          flex: 1;
+          flex: 1 1 260px;
+          min-width: 0;
+          width: 100%;
         }
 
         .search-input-wrapper {
           position: relative;
-          min-width: 280px;
+          min-width: 0;
+          flex: 1 1 200px;
+          width: 100%;
           max-width: 380px;
-          flex: 1;
         }
 
         .search-input-wrapper input {
           width: 100%;
+          min-width: 0;
+          box-sizing: border-box;
           padding: 0.55rem 0.8rem 0.55rem 2.3rem;
           border-radius: 8px;
           border: 1px solid #cbd5e1;
@@ -4439,6 +4454,7 @@ export default function ClientVendorMapping({ currentUser }) {
           top: calc(100% + 6px);
           right: 0;
           width: 310px;
+          max-width: calc(100vw - 2rem);
           background: #ffffff;
           border: 1px solid #e2e8f0;
           border-radius: 12px;
@@ -4446,6 +4462,52 @@ export default function ClientVendorMapping({ currentUser }) {
           padding: 0.45rem;
           z-index: 1000;
           animation: dropFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .month-picker-18grid {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 0.6rem;
+          margin-bottom: 1.25rem;
+        }
+
+        @media (max-width: 768px) {
+          .client-mapping-container {
+            padding: 0.85rem 0.75rem 2.5rem;
+          }
+          .client-search-wrapper,
+          .search-input-wrapper {
+            max-width: 100%;
+          }
+          .table-toolbar-card {
+            padding: 0.85rem;
+          }
+          .client-overflow-menu {
+            max-width: calc(100vw - 2rem);
+          }
+        }
+
+        @media (max-width: 640px) {
+          .assessment-main-tabs {
+            flex-direction: column;
+            gap: 0.5rem;
+          }
+          .assessment-main-tab {
+            padding: 0.65rem 0.85rem;
+          }
+          .download-dropdown-menu {
+            left: 0;
+            right: auto;
+          }
+          .table-footer-fixed-bar {
+            padding: 0.65rem 0.85rem;
+          }
+        }
+
+        @media (max-width: 420px) {
+          .month-picker-18grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
         }
 
         @keyframes dropFadeIn {
@@ -5006,7 +5068,7 @@ export default function ClientVendorMapping({ currentUser }) {
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap', maxWidth: '100%' }}>
           <button
             type="button"
             className={`btn-save-compliance ${savedSuccessFlash ? 'is-saved' : modifiedGstins.size > 0 ? 'has-changes' : 'no-changes'}`}
@@ -5687,7 +5749,7 @@ export default function ClientVendorMapping({ currentUser }) {
                 GRC &gt; 30: Risky category
               </span>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap', maxWidth: '100%' }}>
               <span style={{ color: '#64748b', fontSize: '0.78rem', fontWeight: 600 }}>
                 Showing {filteredMappedVendors.length} of {mappedVendors.length} vendors
               </span>
@@ -6735,7 +6797,7 @@ export default function ClientVendorMapping({ currentUser }) {
               </div>
 
               {/* Unified Last 18 Months Section */}
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.65rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '0.65rem' }}>
                 <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px', color: '#475569' }}>
                   Last 18 Months
                 </div>
@@ -6743,14 +6805,7 @@ export default function ClientVendorMapping({ currentUser }) {
                   Rolling 18-month compliance window
                 </span>
               </div>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(3, 1fr)',
-                  gap: '0.6rem',
-                  marginBottom: '1.25rem'
-                }}
-              >
+              <div className="month-picker-18grid">
                 {rolling18Months.map(monthObj => {
                   const isSelected = isMonthSelected(monthPicker.selectedMonths, monthObj);
                   return (

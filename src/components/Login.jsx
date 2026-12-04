@@ -143,26 +143,78 @@ const Login = ({ onLogin }) => {
                     background: rgba(255,255,255,0.12);
                     transform: translateX(4px);
                 }
+                .login-layout {
+                    display: flex;
+                    min-height: 100vh;
+                    font-family: 'Outfit', sans-serif;
+                }
+                .login-left-panel {
+                    flex: 0 0 48%;
+                    background: var(--primary-color);
+                    position: relative;
+                    overflow: hidden;
+                    display: flex;
+                    flex-direction: column;
+                    justify-content: center;
+                    padding: 3rem 3.5rem;
+                }
+                .login-right-panel {
+                    flex: 1;
+                    display: flex;
+                    flex-direction: column;
+                    justify-content: center;
+                    align-items: center;
+                    background: var(--bg-color);
+                    padding: 2rem;
+                    position: relative;
+                    overflow: hidden;
+                }
+                .login-form-card {
+                    background: white;
+                    border-radius: 8px;
+                    padding: 2rem;
+                    box-shadow: var(--box-shadow);
+                    border: 1px solid var(--border-color);
+                }
+                @media (max-width: 900px) {
+                    .login-layout {
+                        flex-direction: column;
+                        min-height: auto;
+                    }
+                    .login-left-panel {
+                        flex: none;
+                        width: 100%;
+                        padding: 1.75rem 1.25rem;
+                    }
+                    .login-features-list,
+                    .login-stats-strip {
+                        display: none !important;
+                    }
+                    .login-hero-heading {
+                        font-size: 1.65rem !important;
+                        margin-bottom: 0.5rem !important;
+                    }
+                    .login-brand-wrap {
+                        margin-bottom: 1rem !important;
+                    }
+                    .login-headline-wrap {
+                        margin-bottom: 0 !important;
+                    }
+                    .login-right-panel {
+                        padding: 1.5rem 1rem 2.5rem;
+                    }
+                    .login-form-card {
+                        padding: 1.35rem 1.15rem;
+                    }
+                }
             `}</style>
 
-            <div style={{
-                display: 'flex',
-                minHeight: '100vh',
-                fontFamily: "'Outfit', sans-serif",
+            <div className="login-layout" style={{
                 opacity: mounted ? 1 : 0,
                 transition: 'opacity 0.4s ease',
             }}>
                 {/* ── LEFT PANEL ── */}
-                <div style={{
-                    flex: '0 0 48%',
-                    background: 'var(--primary-color)',
-                    position: 'relative',
-                    overflow: 'hidden',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'center',
-                    padding: '3rem 3.5rem',
-                }}>
+                <div className="login-left-panel">
                     {/* Background Particles */}
                     {particles.map((p, i) => (
                         <Particle key={i} style={{
@@ -185,7 +237,7 @@ const Login = ({ onLogin }) => {
 
                     <div style={{ position: 'relative', zIndex: 1 }}>
                         {/* Logo / Brand */}
-                        <div style={{ marginBottom: '2.5rem', animation: 'fadeSlideIn 0.6s ease forwards' }}>
+                        <div className="login-brand-wrap" style={{ marginBottom: '2.5rem', animation: 'fadeSlideIn 0.6s ease forwards' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.6rem' }}>
                                 <div style={{
                                     width: '44px', height: '44px', borderRadius: '8px',
@@ -202,8 +254,8 @@ const Login = ({ onLogin }) => {
                         </div>
 
                         {/* Headline */}
-                        <div style={{ marginBottom: '2.5rem', animation: 'fadeSlideIn 0.6s ease 0.1s both' }}>
-                            <h1 style={{
+                        <div className="login-headline-wrap" style={{ marginBottom: '2.5rem', animation: 'fadeSlideIn 0.6s ease 0.1s both' }}>
+                            <h1 className="login-hero-heading" style={{
                                 fontSize: '2.4rem', fontWeight: 900, color: 'white',
                                 lineHeight: 1.2, marginBottom: '1rem',
                             }}>
@@ -215,7 +267,7 @@ const Login = ({ onLogin }) => {
                         </div>
 
                         {/* Feature list */}
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem', animation: 'fadeSlideIn 0.6s ease 0.2s both' }}>
+                        <div className="login-features-list" style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem', animation: 'fadeSlideIn 0.6s ease 0.2s both' }}>
                             {features.map((f, i) => (
                                 <div key={i} className="feature-item" style={{ animationDelay: `${0.25 + i * 0.08}s` }}>
                                     <div style={{
@@ -235,7 +287,7 @@ const Login = ({ onLogin }) => {
                         </div>
 
                         {/* Stats strip */}
-                        <div style={{
+                        <div className="login-stats-strip" style={{
                             display: 'flex', gap: '1.5rem', marginTop: '2rem',
                             animation: 'fadeSlideIn 0.6s ease 0.55s both',
                         }}>
@@ -250,17 +302,7 @@ const Login = ({ onLogin }) => {
                 </div>
 
                 {/* ── RIGHT PANEL ── */}
-                <div style={{
-                    flex: 1,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                    background: 'var(--bg-color)',
-                    padding: '2rem',
-                    position: 'relative',
-                    overflow: 'hidden',
-                }}>
+                <div className="login-right-panel">
 
 
                     <div style={{
@@ -292,13 +334,7 @@ const Login = ({ onLogin }) => {
                         </div>
 
                         {/* Form Card */}
-                        <div style={{
-                            background: 'white',
-                            borderRadius: '8px',
-                            padding: '2rem',
-                            boxShadow: 'var(--box-shadow)',
-                            border: '1px solid var(--border-color)',
-                        }}>
+                        <div className="login-form-card">
                             {/* Error Message */}
                             {error && (
                                 <div style={{

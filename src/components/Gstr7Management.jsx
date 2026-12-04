@@ -968,7 +968,7 @@ const Gstr7Management = ({ isTab }) => {
     if (activeTab === 'reviews' && isSuperAdmin) {
         return (
             <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.5rem' }}>
                     <button
                         onClick={() => setActiveTab('pans')}
                         style={{ padding: '0.45rem 1rem', fontSize: '0.85rem', background: 'transparent', color: 'var(--text-light)', border: '1px solid var(--border-color)', borderRadius: '8px', cursor: 'pointer', fontWeight: 600 }}
@@ -986,14 +986,14 @@ const Gstr7Management = ({ isTab }) => {
 
     return (
         <div style={{ position: 'relative' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.5rem' }}>
                 {!isTab ? (
                     <h3 style={{ margin: 0, color: 'var(--primary-color)', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                         <Settings size={22} /> GSTR-7 Management
                     </h3>
                 ) : <div />}
                 
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'center', flexWrap: 'wrap', maxWidth: '100%' }}>
                     {pansData.length > 0 && (
                         <>
                             <button 
@@ -1001,7 +1001,7 @@ const Gstr7Management = ({ isTab }) => {
                                     setSortEligibleFirst(!sortEligibleFirst);
                                     if (!sortEligibleFirst) setSortByNewest(false);
                                 }}
-                                style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', backgroundColor: sortEligibleFirst ? '#eff6ff' : 'white', color: 'var(--primary-color)', border: '1px solid var(--primary-color)', borderRadius: '6px', cursor: 'pointer', fontWeight: 600, transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', backgroundColor: sortEligibleFirst ? '#eff6ff' : 'white', color: 'var(--primary-color)', border: '1px solid var(--primary-color)', borderRadius: '6px', cursor: 'pointer', fontWeight: 600, transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
                                 {sortEligibleFirst ? '✓ Eligible at Top' : 'Sort: Eligible at Top'}
                             </button>
                             <button 
@@ -1009,18 +1009,18 @@ const Gstr7Management = ({ isTab }) => {
                                     setSortByNewest(!sortByNewest);
                                     if (!sortByNewest) setSortEligibleFirst(false);
                                 }}
-                                style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', backgroundColor: sortByNewest ? '#eff6ff' : 'white', color: 'var(--primary-color)', border: '1px solid var(--primary-color)', borderRadius: '6px', cursor: 'pointer', fontWeight: 600, transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', backgroundColor: sortByNewest ? '#eff6ff' : 'white', color: 'var(--primary-color)', border: '1px solid var(--primary-color)', borderRadius: '6px', cursor: 'pointer', fontWeight: 600, transition: 'all 0.2s', display: 'flex', alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>
                                 {sortByNewest ? '✓ Newest First' : 'Sort: Newest First'}
                             </button>
-                            <div style={{ display: 'flex', border: '1px solid var(--primary-color)', borderRadius: '6px', overflow: 'hidden' }}>
+                            <div style={{ display: 'inline-flex', flexShrink: 0, maxWidth: '100%', border: '1px solid var(--primary-color)', borderRadius: '6px', overflow: 'hidden' }}>
                                 <button 
                                     onClick={handleExpandAll}
-                                    style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', backgroundColor: expandedPans.size > 0 ? 'var(--primary-color)' : 'white', color: expandedPans.size > 0 ? 'white' : 'var(--primary-color)', border: 'none', cursor: 'pointer', fontWeight: 600, transition: 'all 0.2s' }}>
+                                    style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', backgroundColor: expandedPans.size > 0 ? 'var(--primary-color)' : 'white', color: expandedPans.size > 0 ? 'white' : 'var(--primary-color)', border: 'none', cursor: 'pointer', fontWeight: 600, whiteSpace: 'nowrap', transition: 'all 0.2s' }}>
                                     Expanded
                                 </button>
                                 <button 
                                     onClick={handleCollapseAll}
-                                    style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', backgroundColor: expandedPans.size === 0 ? 'var(--primary-color)' : 'white', color: expandedPans.size === 0 ? 'white' : 'var(--primary-color)', border: 'none', cursor: 'pointer', fontWeight: 600, borderLeft: '1px solid var(--primary-color)', transition: 'all 0.2s' }}>
+                                    style={{ padding: '0.4rem 0.8rem', fontSize: '0.8rem', backgroundColor: expandedPans.size === 0 ? 'var(--primary-color)' : 'white', color: expandedPans.size === 0 ? 'white' : 'var(--primary-color)', border: 'none', cursor: 'pointer', fontWeight: 600, whiteSpace: 'nowrap', borderLeft: '1px solid var(--primary-color)', transition: 'all 0.2s' }}>
                                     Collapsed
                                 </button>
                             </div>
@@ -1030,7 +1030,7 @@ const Gstr7Management = ({ isTab }) => {
                         <button
                             onClick={() => setActiveTab('reviews')}
                             className="btn btn-secondary"
-                            style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem', borderColor: '#7c3aed', color: '#5b21b6' }}
+                            style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem', borderColor: '#7c3aed', color: '#5b21b6', display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }}
                         >
                             <ClipboardList size={14} style={{ marginRight: '6px' }} />
                             Pending Reviews
@@ -1054,8 +1054,8 @@ const Gstr7Management = ({ isTab }) => {
                 /* ─── PAN list view ─── */
                 <div className="card">
                     {/* ── Search bar ── */}
-                    <div style={{ padding: '0.85rem 1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                        <div style={{ position: 'relative', flex: 1, maxWidth: '380px' }}>
+                    <div style={{ padding: '0.85rem 1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem' }}>
+                        <div style={{ position: 'relative', flex: '1 1 220px', minWidth: 0, width: '100%', maxWidth: '380px' }}>
                             <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ position: 'absolute', left: '0.7rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-light)', pointerEvents: 'none' }}><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                             <input
                                 id="gstr7-search"

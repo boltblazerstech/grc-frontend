@@ -276,7 +276,7 @@ const MasterView = ({ currentUser }) => {
           marginBottom: "1rem",
         }}
       >
-        <div className="search-bar" style={{ maxWidth: "360px", flex: 1 }}>
+        <div className="search-bar" style={{ flex: "1 1 220px", minWidth: 0, maxWidth: "360px", width: "100%" }}>
           <div style={{ position: "relative", width: "100%" }}>
             <Search
               size={18}
@@ -322,13 +322,13 @@ const MasterView = ({ currentUser }) => {
         )}
       </div>
 
-      <div className="view-toggle" style={{ marginBottom: "1rem", width: "fit-content" }}>
+      <div className="view-toggle" style={{ marginBottom: "1rem", width: "fit-content", maxWidth: "100%", flexWrap: "wrap" }}>
         {GSTR7_FILTER_OPTIONS.map((opt) => (
           <button
             key={opt.value}
             className={`view-toggle-btn ${gstr7Filter === opt.value ? "active" : ""}`}
             onClick={() => setGstr7Filter(opt.value)}
-            style={{ padding: "0.5rem 1rem" }}
+            style={{ padding: "0.45rem 0.75rem", flex: "0 1 auto" }}
           >
             {opt.label}
           </button>

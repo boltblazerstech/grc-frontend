@@ -196,8 +196,8 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
     return (
         <div className="modal-overlay" onClick={onClose}>
             <div className="modal-content" onClick={e => e.stopPropagation()}>
-                <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h2>{gst.gstin} Details</h2>
+                <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+                    <h2 style={{ margin: 0, fontSize: 'clamp(1.05rem, 4vw, 1.35rem)', wordBreak: 'break-word', minWidth: 0 }}>{gst.gstin} Details</h2>
                     <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
                         {currentUser?.role === 'super_admin' && (
                             <button
@@ -242,7 +242,7 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
                     )}
 
                     {formData.dataSource && (
-                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', marginBottom: '0.75rem', fontSize: '0.82rem' }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center', marginBottom: '0.75rem', fontSize: '0.82rem' }}>
                             <span style={{ color: 'var(--text-light)' }}>Data source:</span>
                             <span style={{
                                 padding: '0.15rem 0.5rem', borderRadius: '4px', fontWeight: 700,
@@ -304,7 +304,7 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
 
                         {isEditing ? (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+                                <div className="responsive-grid-2">
                                     <div className="input-group">
                                         <label>Status<span style={REQUIRED_LABEL_STYLE}>*</span></label>
                                         <select className="form-control" name="gstStatus" value={formData.gstStatus || ''} onChange={handleInputChange}>
@@ -358,7 +358,7 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
                                         <div style={{ gridColumn: '1 / -1', paddingTop: '0.5rem', borderTop: '1px dashed var(--border-color)', marginTop: '0.25rem' }}>
                                             <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--primary-color)' }}>Admin-only fields</span>
                                         </div>
-                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+                                        <div className="responsive-grid-2">
                                             <div className="input-group">
                                                 <label>Mobile</label>
                                                 <input className="form-control" name="mobile" value={formData.mobile || ''} onChange={handleInputChange} />
@@ -394,7 +394,7 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
                                 </div>
                             </div>
                         ) : (
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem 2rem' }}>
+                            <div className="responsive-grid-2" style={{ gap: '0.4rem 2rem' }}>
                                 <div className="detail-row"><span className="detail-label">Trade Name:</span><span className="detail-value">{formData.tradeName || 'N/A'}</span></div>
                                 <div className="detail-row"><span className="detail-label">Legal Name:</span><span className="detail-value">{formData.legalName || 'N/A'}</span></div>
                                 <div className="detail-row"><span className="detail-label">Status:</span><span className="detail-value">{formData.gstStatus || 'N/A'}</span></div>

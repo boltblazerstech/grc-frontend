@@ -63,11 +63,13 @@ const GstQuickEditRow = ({ gst, getScoreColor, onUpdate, index, currentUser }) =
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                padding: '0.2rem 0.5rem',
+                flexWrap: 'wrap',
+                gap: '0.45rem',
+                padding: '0.35rem 0.55rem',
                 borderBottom: '1px solid var(--border-color)',
                 backgroundColor: 'var(--bg-color-alt)'
             }}>
-                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: '0.65rem', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
                     <span style={{ color: 'var(--text-light)', fontWeight: 600, fontSize: '0.8rem', width: '20px' }}>{index}.</span>
                     <span style={{ fontWeight: 600, color: 'var(--primary-color)', fontSize: '0.9rem' }}>{gst.gstin}</span>
                     <button 

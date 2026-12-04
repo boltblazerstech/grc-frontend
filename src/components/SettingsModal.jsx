@@ -218,7 +218,7 @@ const SettingsModal = ({ onClose, onRecalculateAll, isRecalculating }) => {
                                                 Max Points: <strong>{editMap[section.max] ?? '—'}</strong>
                                             </span>
                                         </div>
-                                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+                                        <div className="responsive-grid-2" style={{ gap: '0.6rem' }}>
                                             {section.keys.map(({ key, label, hint }) => (
                                                 <div key={key} className="input-group" style={{ margin: 0 }}>
                                                     <label style={{ fontSize: '0.8rem', marginBottom: '2px' }}>
@@ -243,7 +243,7 @@ const SettingsModal = ({ onClose, onRecalculateAll, isRecalculating }) => {
 
                             {/* Color Group */}
                             <div className="card" style={{ padding: '1.25rem', border: '1px solid var(--primary-color)', backgroundColor: 'rgba(37, 150, 190, 0.03)' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '2px solid var(--primary-color)', paddingBottom: '0.5rem' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem', borderBottom: '2px solid var(--primary-color)', paddingBottom: '0.5rem' }}>
                                     <h3 style={{ fontSize: '1.1rem', margin: 0, color: 'var(--primary-color)' }}>Dashboard Color Thresholds</h3>
                                     <button 
                                         className="btn btn-primary" 
@@ -254,7 +254,7 @@ const SettingsModal = ({ onClose, onRecalculateAll, isRecalculating }) => {
                                         {savingColors ? <span className="spinner" style={{ width: '14px', height: '14px' }} /> : <><Save size={14} /> Update color settings</>}
                                     </button>
                                 </div>
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                                <div className="responsive-grid-2" style={{ gap: '1rem' }}>
                                     {COLOR_SECTION.keys.map(({ key, label, hint }) => (
                                         <div key={key} className="input-group" style={{ margin: 0 }}>
                                             <label style={{ fontSize: '0.85rem', fontWeight: 500 }}>{label}</label>

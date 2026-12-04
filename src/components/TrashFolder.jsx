@@ -39,7 +39,7 @@ function TrashFolder({ currentUser }) {
   }
 
   return (
-    <div className="admin-container" style={{ padding: '2rem', maxWidth: '1200px', margin: '0 auto' }}>
+    <div className="admin-container page-shell-padded">
       <h2 style={{ marginBottom: '1.5rem', color: 'var(--text-color)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
         <span style={{ fontSize: '1.5rem' }}>🗑️</span> Trash Folder
       </h2>
@@ -59,7 +59,7 @@ function TrashFolder({ currentUser }) {
           <p style={{ fontSize: '1.1rem' }}>The trash folder is empty.</p>
         </div>
       ) : (
-        <div style={{ backgroundColor: 'var(--card-bg)', borderRadius: '8px', overflow: 'hidden', boxShadow: 'var(--shadow-sm)' }}>
+        <div style={{ backgroundColor: 'var(--card-bg)', borderRadius: '8px', overflowX: 'auto', WebkitOverflowScrolling: 'touch', boxShadow: 'var(--shadow-sm)' }}>
           <table className="gst-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border-color)', backgroundColor: 'rgba(0,0,0,0.02)' }}>
