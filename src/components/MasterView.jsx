@@ -46,7 +46,7 @@ const GSTR7_FILTER_OPTIONS = [
 const getGstr7Category = (c) => {
   const text = getGstr7Display(c).gstr7.text;
   if (text === "To Be Updated") return "toBeUpdated";
-  if (text === "Not Registered") return "notRegistered";
+  if (text === "Not Registered" || text === "NA") return "notRegistered";
   if (text === "Registered") return "registered";
   return "others";
 };

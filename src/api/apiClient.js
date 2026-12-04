@@ -381,6 +381,27 @@ export const apiClient = {
         return response.json();
     },
 
+    async refreshGstr7FromApi(gstin, updatedBy) {
+        const qs = updatedBy ? `?updatedBy=${encodeURIComponent(updatedBy)}` : '';
+        const response = await fetch(`${API_BASE_URL}/admin/gstr7/refresh/${gstin}${qs}`, {
+            method: 'POST',
+            headers: { 'Role': 'super_admin' }
+        });
+        if (!response.ok) {
+            let errMsg = 'Failed to refresh GSTR-7 compliance from API';
+            try {
+                const errData = await response.json();
+                if (errData?.message) errMsg = errData.message;
+            } catch {
+                const text = await response.text();
+                if (text) errMsg = text;
+            }
+            throw new Error(errMsg);
+        }
+        clearDetailsCache();
+        return response.json();
+    },
+
     // HSN Categories
     async getHsnCategories() {
         const response = await fetch(`${API_BASE_URL}/admin/gstr7/hsn-categories`, {

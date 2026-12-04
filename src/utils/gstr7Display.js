@@ -7,7 +7,7 @@
 //
 // All eight cases:
 //  1. tdsApplicable not set        -> GSTR7 "To Be Updated"  / Status "To Be Updated" (yellow)
-//  2. tdsApplicable = No           -> GSTR7 "Not Registered" / Status "N/A" (gray)
+//  2. tdsApplicable = No           -> GSTR7 "NA"             / Status "N/A" (gray)
 //  3. tdsApplicable = Yes, no TDS# -> GSTR7 "Registered"     / Status "N/A" (gray)
 //  4. Yes + TDS#, no filing yet    -> GSTR7 <TDS number>     / Status "N/A" (gray)
 //  5-8. Yes + TDS# + filing data   -> GSTR7 <TDS number>     / Status <computed text/color>
@@ -33,10 +33,10 @@ export function getGstr7Display(gst) {
         };
     }
 
-    // Case 2: TDS Status = No
+    // Case 2: TDS Status = No (no 'D' GSTIN found / not applicable)
     if (tdsApplicable === false) {
         return {
-            gstr7: { text: 'Not Registered', ...GRAY },
+            gstr7: { text: 'NA', ...GRAY },
             status: { text: 'N/A', ...GRAY },
         };
     }

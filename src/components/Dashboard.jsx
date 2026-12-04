@@ -2757,6 +2757,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
                     index={(currentPage - 1) * itemsPerPage + index + 1}
                     isNew={recentlyAdded.has(gst.gstin)}
                     isFirstFetch={false}
+                    onUpdate={handleUpdateItemInList}
                     onClick={
                       showRefreshPanel
                         ? () => handleToggleGstin(gst.gstin)

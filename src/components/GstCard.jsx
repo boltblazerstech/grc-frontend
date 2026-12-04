@@ -202,11 +202,19 @@ const DelaySummaryRow = ({ title, count, onOpenHistory }) => {
     );
 };
 
-const GstCard = ({ gst, onClick, isNew, isFirstFetch, thresholds, isStandalone }) => {
+const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresholds, isStandalone }) => {
     const [copied, setCopied] = useState(false);
     const [copiedPan, setCopiedPan] = useState(false);
     const [copiedGstr7, setCopiedGstr7] = useState(false);
     const [copiedUdyam, setCopiedUdyam] = useState(false);
+
+    const [gstr7Override, setGstr7Override] = useState(null);
+    const [gstr7SyncLoading, setGstr7SyncLoading] = useState(false);
+    const [gstr7SyncMsg, setGstr7SyncMsg] = useState(null);
+    const gst = useMemo(
+        () => (gstr7Override ? { ...gstProp, ...gstr7Override } : gstProp),
+        [gstProp, gstr7Override]
+    );
 
     const hasGstd = gst.tdsApplicable === true && !!gst.gstdNo;
     const hasFilingData = hasGstd && !!gst.gstr7Status && gst.gstr7Status.trim() !== 'NA';
@@ -224,9 +232,11 @@ const GstCard = ({ gst, onClick, isNew, isFirstFetch, thresholds, isStandalone }
     useEffect(() => {
         setMsmeOverride(null);
         setMsmeActionMsg(null);
+        setGstr7Override(null);
+        setGstr7SyncMsg(null);
         setGstr7History(null);
         setGstr7Error(false);
-    }, [gst.gstin]);
+    }, [gstProp.gstin]);
 
     const rolling12Months = useMemo(() => getRolling12Months(), []);
 
@@ -304,6 +314,24 @@ const GstCard = ({ gst, onClick, isNew, isFirstFetch, thresholds, isStandalone }
             setMsmeActionMsg(err.message || 'Could not fetch MSME details');
         } finally {
             setMsmeLoading(false);
+        }
+    };
+
+    const handleRefreshGstr7 = async (e) => {
+        e.stopPropagation();
+        if (gstr7SyncLoading || !gst.gstin) return;
+        setGstr7SyncLoading(true);
+        setGstr7SyncMsg(null);
+        try {
+            const updated = await apiClient.refreshGstr7FromApi(gst.gstin, currentUser?.name);
+            setGstr7Override(updated);
+            setGstr7History(null);
+            setGstr7Error(false);
+            if (onUpdate) onUpdate(updated);
+        } catch (err) {
+            setGstr7SyncMsg(err.message || 'Failed to refresh GSTR-7 from RPACPC');
+        } finally {
+            setGstr7SyncLoading(false);
         }
     };
 
@@ -858,9 +886,34 @@ const GstCard = ({ gst, onClick, isNew, isFirstFetch, thresholds, isStandalone }
                 {/* Column 3: GSTR-7 COMPLIANCE */}
                 <div style={{ padding: '0.85rem 1rem', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                     <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem', paddingBottom: '0.45rem', borderBottom: '1px solid #f1f5f9' }}>
-                            <FileText size={14} color="#4f46e5" />
-                            <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#4f46e5', letterSpacing: '0.4px' }}>GSTR-7 COMPLIANCE</span>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.45rem', marginBottom: '0.5rem', paddingBottom: '0.45rem', borderBottom: '1px solid #f1f5f9' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                                <FileText size={14} color="#4f46e5" />
+                                <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#4f46e5', letterSpacing: '0.4px' }}>GSTR-7 COMPLIANCE</span>
+                            </div>
+                            {!isStandalone && isSuperAdmin && (
+                                <button
+                                    onClick={handleRefreshGstr7}
+                                    disabled={gstr7SyncLoading}
+                                    title="Manually fetch GSTR-7 TDS GSTIN (bv012) & status (bv010) from RPACPC API"
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.28rem',
+                                        padding: '0.14rem 0.5rem',
+                                        borderRadius: '6px',
+                                        border: '1px solid #c7d2fe',
+                                        background: '#eef2ff',
+                                        color: '#4338ca',
+                                        fontSize: '0.66rem',
+                                        fontWeight: 700,
+                                        cursor: gstr7SyncLoading ? 'wait' : 'pointer'
+                                    }}
+                                >
+                                    <RefreshCw size={10} className={gstr7SyncLoading ? 'spin' : ''} />
+                                    {gstr7SyncLoading ? 'Checking...' : 'Refresh GSTR-7'}
+                                </button>
+                            )}
                         </div>
 
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem', padding: '0.45rem 0', borderBottom: '1px solid #f1f5f9' }}>
@@ -934,14 +987,22 @@ const GstCard = ({ gst, onClick, isNew, isFirstFetch, thresholds, isStandalone }
                                         {gst.gstr7LastReturnPeriod ? formatPeriod(gst.gstr7LastReturnPeriod) : 'N/A'}
                                     </div>
                                 </div>
-
-                                <div style={{ padding: '0.45rem 0' }}>
-                                    <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 500 }}>Last updated</div>
-                                    <div style={{ fontSize: '0.78rem', color: '#0f172a', fontWeight: 700, marginTop: '0.1rem' }}>
-                                        {formatTimestamp(gst.gstr7LastUpdated)}
-                                    </div>
-                                </div>
                             </>
+                        )}
+
+                        {(hasFilingData || gst.gstr7LastUpdated) && (
+                            <div style={{ padding: '0.45rem 0' }}>
+                                <div style={{ fontSize: '0.68rem', color: '#64748b', fontWeight: 500 }}>Last updated</div>
+                                <div style={{ fontSize: '0.78rem', color: '#0f172a', fontWeight: 700, marginTop: '0.1rem' }}>
+                                    {formatTimestamp(gst.gstr7LastUpdated)}
+                                </div>
+                            </div>
+                        )}
+
+                        {gstr7SyncMsg && (
+                            <div style={{ marginTop: '0.35rem', fontSize: '0.68rem', color: '#b45309', fontWeight: 600 }}>
+                                {gstr7SyncMsg}
+                            </div>
                         )}
                     </div>
 
