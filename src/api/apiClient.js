@@ -300,6 +300,28 @@ export const apiClient = {
         return response.json();
     },
 
+    async refreshSingleGstin(gstin, updatedBy = null) {
+        _cachedDetails = null;
+        const qs = updatedBy ? `?updatedBy=${encodeURIComponent(updatedBy)}` : '';
+        const response = await fetch(`${API_BASE_URL}/gstin/${encodeURIComponent(gstin)}/refresh${qs}`, {
+            method: 'POST'
+        });
+        if (!response.ok) {
+            let errMsg = `Failed to refresh GST details for ${gstin}`;
+            try {
+                const data = await response.json();
+                if (data?.message) errMsg = data.message;
+                else if (data?.error) errMsg = data.error;
+            } catch {
+                const text = await response.text().catch(() => '');
+                if (text) errMsg = text;
+            }
+            throw new Error(errMsg);
+        }
+        _cachedDetails = null;
+        return response.json();
+    },
+
     // ── GSTR-7 Management Endpoints ──────────────────────────────────────────
 
     async getPanGstr7Data() {
@@ -570,20 +592,24 @@ export const apiClient = {
     // ── Trash Management Endpoints ──────────────────────────────────────────
 
     async trashGstin(gstin) {
+        _cachedDetails = null;
         const response = await fetch(`${API_BASE_URL}/admin/trash/${gstin}`, {
             method: 'POST',
             headers: { 'Role': 'super_admin' }
         });
         if (!response.ok) throw new Error('Failed to move GSTIN to trash');
+        _cachedDetails = null;
         return response.text();
     },
 
     async restoreGstin(gstin) {
+        _cachedDetails = null;
         const response = await fetch(`${API_BASE_URL}/admin/trash/${gstin}/restore`, {
             method: 'POST',
             headers: { 'Role': 'super_admin' }
         });
         if (!response.ok) throw new Error('Failed to restore GSTIN from trash');
+        _cachedDetails = null;
         return response.text();
     },
 
@@ -905,7 +931,12 @@ export const apiClient = {
         return response.json();
     },
 
+    async mapVendors(clientId, vendorGstins) {
+        return this.mapVendorsToClient(clientId, vendorGstins);
+    },
+
     async mapVendorsToClient(clientId, vendorGstins) {
+        _cachedDetails = null;
         const response = await fetch(`${API_CLIENTS_URL}/${clientId}/vendors`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -921,10 +952,12 @@ export const apiClient = {
             }
             throw new Error(msg);
         }
+        _cachedDetails = null;
         return response.json();
     },
 
     async replaceClientVendors(clientId, vendorGstins) {
+        _cachedDetails = null;
         const response = await fetch(`${API_CLIENTS_URL}/${clientId}/vendors`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
@@ -940,6 +973,7 @@ export const apiClient = {
             }
             throw new Error(msg);
         }
+        _cachedDetails = null;
         return response.json();
     },
 
@@ -948,6 +982,7 @@ export const apiClient = {
     },
 
     async unmapVendorFromClient(clientId, vendorGstin) {
+        _cachedDetails = null;
         const response = await fetch(`${API_CLIENTS_URL}/${clientId}/vendors/${encodeURIComponent(vendorGstin)}`, {
             method: 'DELETE'
         });

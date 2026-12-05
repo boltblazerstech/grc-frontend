@@ -1,83 +1,108 @@
 import React, { useMemo } from 'react';
-import { checkMonthMatch, getRolling12Months } from '../utils/filingHistory';
+import { getRolling12Months, resolveReturnHistory } from '../utils/filingHistory';
 
 export default function ReturnComplianceGrid({ gst, compact = false }) {
   if (!gst) return null;
 
-  // Compute rolling 12 months (oldest to newest: 11 months ago to current month)
   const rolling12Months = useMemo(() => getRolling12Months(), []);
 
-  const delayedGstr1 = gst.delayedMonthsGstr1 || '';
-  const delayedGstr3b = gst.delayedMonthsGstr3b || '';
   const isCancelled = (gst.gstStatus || '').toLowerCase() === 'cancelled';
   const hasGstd = gst.tdsApplicable === true && !!gst.gstdNo;
   const gstr7Status = (gst.gstr7Status || '').trim();
 
-  // Status resolver for GSTR-1
-  const getGstr1Status = (m) => {
-    if (isCancelled) return 'missing';
-    if (checkMonthMatch(delayedGstr1, m)) return 'delayed';
-    return 'on_time';
-  };
+  const gstr1Resolved = useMemo(
+    () =>
+      resolveReturnHistory({
+        returnType: 'GSTR-1',
+        delayCount: gst.delayCountGstr1,
+        delayedMonths: gst.delayedMonthsGstr1,
+        isGstCancelled: isCancelled,
+        months: rolling12Months
+      }),
+    [rolling12Months, isCancelled, gst.delayCountGstr1, gst.delayedMonthsGstr1]
+  );
 
-  // Status resolver for GSTR-3B
-  const getGstr3bStatus = (m) => {
-    if (isCancelled) return 'missing';
-    if (checkMonthMatch(delayedGstr3b, m)) return 'delayed';
-    return 'on_time';
-  };
+  const gstr3bResolved = useMemo(
+    () =>
+      resolveReturnHistory({
+        returnType: 'GSTR-3B',
+        delayCount: gst.delayCountGstr3b,
+        delayedMonths: gst.delayedMonthsGstr3b,
+        isGstCancelled: isCancelled,
+        months: rolling12Months
+      }),
+    [rolling12Months, isCancelled, gst.delayCountGstr3b, gst.delayedMonthsGstr3b]
+  );
 
-  // Status resolver for GSTR-7
-  const getGstr7Status = (m) => {
+  const getGstr7Status = () => {
     if (!hasGstd) return 'na';
     if (gstr7Status === 'NA' || !gstr7Status) return 'na';
-    if (gstr7Status.toLowerCase().includes('missed') || gst.gstr7MissedCount > 0) {
-      // Highlight the most recent missed months
-      return 'missing';
-    }
-    if (gstr7Status.toLowerCase().includes('delay') || gst.gstr7DelayCount > 0) {
-      return 'delayed';
+    const missed = gst.gstr7MissedCount ?? 0;
+    const delayed = gst.gstr7DelayCount ?? 0;
+    if (gstr7Status.toLowerCase().includes('missed') || missed > 0 || gstr7Status.toLowerCase().includes('delay') || delayed > 0) {
+      // Do not paint all 12 months red/orange without monthly GSTR-7 row data
+      return 'unknown';
     }
     return 'on_time';
   };
 
-  const getTileStyle = (status) => {
+  const getTileStyle = (status, customTitle) => {
     switch (status) {
       case 'on_time': // 🟢 Green
         return {
           background: '#dcfce7',
           color: '#15803d',
           border: '1px solid #86efac',
-          titleText: 'Filed on time (Regular)'
+          titleText: customTitle || 'Filed on time (Regular)'
         };
       case 'delayed': // 🟠 Orange
         return {
           background: '#ffedd5',
           color: '#c2410c',
           border: '1px solid #fdba74',
-          titleText: 'Delayed Filing'
+          titleText: customTitle || 'Delayed Filing'
         };
+      case 'missed':
       case 'missing': // 🔴 Red
         return {
           background: '#fee2e2',
           color: '#b91c1c',
           border: '1px solid #fca5a5',
-          titleText: 'Missing / Not Filed'
+          titleText: customTitle || 'Missing / Not Filed'
+        };
+      case 'unknown': // 🟡 Neutral / Unsynced
+        return {
+          background: '#fefce8',
+          color: '#a16207',
+          border: '1px solid #fde047',
+          titleText: customTitle || 'Month-wise breakdown not synced'
+        };
+      case 'pending': // 🔵 Due window open
+        return {
+          background: '#eff6ff',
+          color: '#1d4ed8',
+          border: '1px solid #bfdbfe',
+          titleText: customTitle || 'Due date not yet passed'
         };
       default: // ⚪ N/A
         return {
           background: '#f1f5f9',
           color: '#94a3b8',
           border: '1px solid #e2e8f0',
-          titleText: 'Not Applicable / NA'
+          titleText: customTitle || 'Not Applicable / NA'
         };
     }
   };
 
+  const gstr7SummaryTitle =
+    (gst.gstr7MissedCount ?? 0) > 0 || (gst.gstr7DelayCount ?? 0) > 0
+      ? `Summary: ${gst.gstr7MissedCount ?? 0} missed, ${gst.gstr7DelayCount ?? 0} delayed (view filing history on card for per-month breakdown)`
+      : undefined;
+
   const rows = [
-    { name: 'GSTR-1', resolver: getGstr1Status, count: gst.delayCountGstr1 ?? 0 },
-    { name: 'GSTR-3B', resolver: getGstr3bStatus, count: gst.delayCountGstr3b ?? 0 },
-    { name: 'GSTR-7', resolver: getGstr7Status, count: gst.gstr7DelayCount ?? 0, na: !hasGstd }
+    { name: 'GSTR-1', resolver: (_m, idx) => gstr1Resolved.statuses[idx]?.status || 'unknown', count: gst.delayCountGstr1 ?? 0 },
+    { name: 'GSTR-3B', resolver: (_m, idx) => gstr3bResolved.statuses[idx]?.status || 'unknown', count: gst.delayCountGstr3b ?? 0 },
+    { name: 'GSTR-7', resolver: () => getGstr7Status(), count: gst.gstr7DelayCount ?? 0, na: !hasGstd, customTitle: gstr7SummaryTitle }
   ];
 
   return (
@@ -163,9 +188,9 @@ export default function ReturnComplianceGrid({ gst, compact = false }) {
                 gap: '0.3rem'
               }}
             >
-              {rolling12Months.map(m => {
-                const status = row.resolver(m);
-                const tile = getTileStyle(status);
+              {rolling12Months.map((m, idx) => {
+                const status = row.resolver(m, idx);
+                const tile = getTileStyle(status, row.customTitle);
                 return (
                   <div
                     key={m.fullLabel}

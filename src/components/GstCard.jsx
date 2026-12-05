@@ -19,10 +19,12 @@ import {
     ChevronDown,
     RefreshCw,
     ExternalLink,
-    Clock
+    Clock,
+    HelpCircle,
+    Minus
 } from 'lucide-react';
 import { getGstr7Display } from '../utils/gstr7Display';
-import { checkMonthMatch, getRolling12Months } from '../utils/filingHistory';
+import { getRolling12Months, resolveReturnHistory } from '../utils/filingHistory';
 import { apiClient } from '../api/apiClient';
 
 const calculateAge = (dateString) => {
@@ -171,7 +173,7 @@ const ProfileRow = ({ label, value, isLast = false }) => (
     </div>
 );
 
-const DelaySummaryRow = ({ title, count, onOpenHistory }) => {
+const DelaySummaryRow = ({ title, count, monthsNotSynced = false, onOpenHistory }) => {
     const num = count ?? 0;
     const isZero = num === 0;
     const isOne = num === 1;
@@ -193,7 +195,25 @@ const DelaySummaryRow = ({ title, count, onOpenHistory }) => {
                 cursor: 'pointer'
             }}
         >
-            <div style={{ fontSize: '0.73rem', color: '#475569', fontWeight: 600, marginBottom: '0.35rem' }}>{title}</div>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem', marginBottom: '0.35rem' }}>
+                <span style={{ fontSize: '0.73rem', color: '#475569', fontWeight: 600 }}>{title}</span>
+                {monthsNotSynced && (
+                    <span
+                        title="Month-wise breakdown is missing on this older sync — Refresh from API to sync exact months"
+                        style={{
+                            fontSize: '0.62rem',
+                            fontWeight: 700,
+                            color: '#92400e',
+                            background: '#fef3c7',
+                            border: '1px solid #fde68a',
+                            borderRadius: '4px',
+                            padding: '0.05rem 0.35rem'
+                        }}
+                    >
+                        Months unsynced
+                    </span>
+                )}
+            </div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
                     <span
@@ -457,6 +477,46 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                 </span>
             );
         }
+        if (status === 'unknown') {
+            return (
+                <span
+                    title="Month-wise breakdown not synced yet — Refresh from API"
+                    style={{
+                        width: '20px',
+                        height: '20px',
+                        borderRadius: '4px',
+                        border: '1.5px solid #fcd34d',
+                        background: '#fefce8',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#b45309'
+                    }}
+                >
+                    <HelpCircle size={12} strokeWidth={2.4} />
+                </span>
+            );
+        }
+        if (status === 'pending') {
+            return (
+                <span
+                    title="Due date not yet passed"
+                    style={{
+                        width: '20px',
+                        height: '20px',
+                        borderRadius: '4px',
+                        border: '1.5px solid #bfdbfe',
+                        background: '#eff6ff',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#2563eb'
+                    }}
+                >
+                    <Minus size={12} strokeWidth={2.5} />
+                </span>
+            );
+        }
         return (
             <span
                 title="Not Applicable"
@@ -471,26 +531,28 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
         );
     };
 
-    const gstr1MonthStatuses = useMemo(
+    const gstr1Resolved = useMemo(
         () =>
-            rolling12Months.map((m) => {
-                let status = 'on_time';
-                if (isGstCancelled) status = 'missed';
-                else if (checkMonthMatch(gst.delayedMonthsGstr1 || '', m)) status = 'delayed';
-                return { label: m.name, year: String(m.year), status };
+            resolveReturnHistory({
+                returnType: 'GSTR-1',
+                delayCount: gst.delayCountGstr1,
+                delayedMonths: gst.delayedMonthsGstr1,
+                isGstCancelled,
+                months: rolling12Months
             }),
-        [rolling12Months, isGstCancelled, gst.delayedMonthsGstr1]
+        [rolling12Months, isGstCancelled, gst.delayCountGstr1, gst.delayedMonthsGstr1]
     );
 
-    const gstr3bMonthStatuses = useMemo(
+    const gstr3bResolved = useMemo(
         () =>
-            rolling12Months.map((m) => {
-                let status = 'on_time';
-                if (isGstCancelled) status = 'missed';
-                else if (checkMonthMatch(gst.delayedMonthsGstr3b || '', m)) status = 'delayed';
-                return { label: m.name, year: String(m.year), status };
+            resolveReturnHistory({
+                returnType: 'GSTR-3B',
+                delayCount: gst.delayCountGstr3b,
+                delayedMonths: gst.delayedMonthsGstr3b,
+                isGstCancelled,
+                months: rolling12Months
             }),
-        [rolling12Months, isGstCancelled, gst.delayedMonthsGstr3b]
+        [rolling12Months, isGstCancelled, gst.delayCountGstr3b, gst.delayedMonthsGstr3b]
     );
 
     const gstr7MonthStatuses = useMemo(() => {
@@ -503,23 +565,55 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
             if (item.status === 'Regular without delay') status = 'on_time';
             else if (item.status === 'Regular with Delay') status = 'delayed';
             else if (item.status === 'Missed') status = 'missed';
-            return {
-                label,
-                year: year || '',
-                status,
-                filedOn: item.dateOfFiling
-                    ? `${String(new Date(item.dateOfFiling).getDate()).padStart(2, '0')}/${String(new Date(item.dateOfFiling).getMonth() + 1).padStart(2, '0')}`
-                    : '-'
-            };
+
+            let filedOn = '-';
+            if (item.dateOfFiling) {
+                const raw = String(item.dateOfFiling).split('T')[0];
+                const isoParts = raw.split('-');
+                if (isoParts.length === 3) {
+                    filedOn = `${isoParts[2].padStart(2, '0')}/${isoParts[1].padStart(2, '0')}`;
+                } else {
+                    const parsed = new Date(item.dateOfFiling);
+                    if (!Number.isNaN(parsed.getTime())) {
+                        filedOn = `${String(parsed.getDate()).padStart(2, '0')}/${String(parsed.getMonth() + 1).padStart(2, '0')}`;
+                    }
+                }
+            }
+            return { label, year: year || '', status, filedOn };
         });
     }, [gstr7History]);
 
     const activeMonthCols =
         activeHistoryTab === 'GSTR-1'
-            ? gstr1MonthStatuses
+            ? gstr1Resolved.statuses
             : activeHistoryTab === 'GSTR-3B'
-            ? gstr3bMonthStatuses
+            ? gstr3bResolved.statuses
             : gstr7MonthStatuses;
+
+    const gstr7MismatchNote = useMemo(() => {
+        if (!hasGstd || !gstr7History) return null;
+        if (gstr7History.length === 0) {
+            if (hasFilingData || (gst.gstr7DelayCount ?? 0) > 0 || (gst.gstr7MissedCount ?? 0) > 0) {
+                return `GSTR-7 summary reports ${gstr7Display.status.text}, but monthly rows are not synced yet. Click 'Refresh GSTR-7' above to load filing dates.`;
+            }
+            return null;
+        }
+        const rowDelayed = gstr7MonthStatuses.filter(c => c.status === 'delayed').length;
+        const rowMissed = gstr7MonthStatuses.filter(c => c.status === 'missed').length;
+        const sumDelayed = gst.gstr7DelayCount ?? 0;
+        const sumMissed = gst.gstr7MissedCount ?? 0;
+        if (hasFilingData && (rowDelayed !== sumDelayed || rowMissed !== sumMissed)) {
+            return `GSTR-7 monthly rows (${rowMissed} missed, ${rowDelayed} delayed) differ from summary (${sumMissed} missed, ${sumDelayed} delayed). Click 'Refresh GSTR-7' to re-sync.`;
+        }
+        return null;
+    }, [hasGstd, gstr7History, gstr7MonthStatuses, hasFilingData, gst.gstr7DelayCount, gst.gstr7MissedCount, gstr7Display.status.text]);
+
+    const activeMismatchNote =
+        activeHistoryTab === 'GSTR-1'
+            ? gstr1Resolved.mismatchNote
+            : activeHistoryTab === 'GSTR-3B'
+            ? gstr3bResolved.mismatchNote
+            : gstr7MismatchNote;
 
     return (
         <div
@@ -885,12 +979,14 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                     <DelaySummaryRow
                         title="GSTR-1 filing delay"
                         count={gst.delayCountGstr1 ?? 0}
+                        monthsNotSynced={gstr1Resolved.hasMissingMonths}
                         onOpenHistory={(e) => openHistoryTab(e, 'GSTR-1')}
                     />
 
                     <DelaySummaryRow
                         title="GSTR-3B filing delay"
                         count={gst.delayCountGstr3b ?? 0}
+                        monthsNotSynced={gstr3bResolved.hasMissingMonths}
                         onOpenHistory={(e) => openHistoryTab(e, 'GSTR-3B')}
                     />
 
@@ -1134,7 +1230,7 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                         </div>
                     ) : activeHistoryTab === 'GSTR-7' && activeMonthCols.length === 0 ? (
                         <div style={{ padding: '0.9rem', borderRadius: '8px', border: '1px dashed #fde68a', background: '#fffbeb', fontSize: '0.78rem', color: '#92400e', textAlign: 'center' }}>
-                            No monthly GSTR-7 filing history has been imported yet for this vendor.
+                            {gstr7MismatchNote || 'No monthly GSTR-7 filing history has been imported yet for this vendor.'}
                         </div>
                     ) : (
                         <>
@@ -1190,11 +1286,20 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
                                     {renderStatusSquare('missed')} Missed
                                 </span>
+                                {activeMonthCols.some(c => c.status === 'unknown') && (
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                                        {renderStatusSquare('unknown')} History not synced
+                                    </span>
+                                )}
+                                {activeMonthCols.some(c => c.status === 'pending') && (
+                                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                                        {renderStatusSquare('pending')} Not yet due
+                                    </span>
+                                )}
                             </div>
-                            {((activeHistoryTab === 'GSTR-1' && (gst.delayCountGstr1 ?? 0) > 0 && !(gst.delayedMonthsGstr1 || '').trim()) ||
-                              (activeHistoryTab === 'GSTR-3B' && (gst.delayCountGstr3b ?? 0) > 0 && !(gst.delayedMonthsGstr3b || '').trim())) && (
+                            {activeMismatchNote && (
                                 <div style={{ marginTop: '0.5rem', fontSize: '0.72rem', color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '6px', padding: '0.4rem 0.6rem' }}>
-                                    {activeHistoryTab} shows {activeHistoryTab === 'GSTR-1' ? gst.delayCountGstr1 : gst.delayCountGstr3b} delayed return(s), but month names are not stored on this older sync. Use Refresh from API to sync accurate filing dates.
+                                    {activeMismatchNote}
                                 </div>
                             )}
                         </>

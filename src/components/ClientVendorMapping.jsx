@@ -115,12 +115,18 @@ export default function ClientVendorMapping({ currentUser }) {
   // Map Vendors Modal
   const [showMapModal, setShowMapModal] = useState(false);
   const [allAvailableVendors, setAllAvailableVendors] = useState([]);
+  const [trashedDbVendors, setTrashedDbVendors] = useState([]);
   const [allVendorsLoading, setAllVendorsLoading] = useState(false);
   const [assignedVendorsMap, setAssignedVendorsMap] = useState({});
   const [mapSearch, setMapSearch] = useState('');
+  const [mapFilterMode, setMapFilterMode] = useState('all'); // 'all' | 'unassigned' | 'trashed'
   const [selectedGstinsToMap, setSelectedGstinsToMap] = useState(new Set());
   const [mappingSubmitting, setMappingSubmitting] = useState(false);
   const [mapActionType, setMapActionType] = useState('append'); // 'append' | 'replace'
+
+  // Quick Assign Modal for assigning any Unassigned DB vendor in All Uploaded Vendors
+  const [quickAssignVendor, setQuickAssignVendor] = useState(null);
+  const [quickAssignSubmitting, setQuickAssignSubmitting] = useState(false);
 
   // Import Sheet Modal
   const [showImportModal, setShowImportModal] = useState(false);
@@ -275,6 +281,10 @@ export default function ClientVendorMapping({ currentUser }) {
   const [exportingType, setExportingType] = useState(null); // 'excel' | 'pdf' | 'docx' | null
   const downloadDropdownRef = useRef(null);
 
+  // Bulk API Refresh state (GST / MSME / GSTR-7)
+  const [bulkRefresh, setBulkRefresh] = useState({ running: false, mode: null, done: 0, total: 0 });
+  const bulkRefreshCancelRef = useRef(false);
+
   useEffect(() => {
     const handleClickOutside = (e) => {
       if (downloadDropdownRef.current && !downloadDropdownRef.current.contains(e.target)) {
@@ -315,11 +325,13 @@ export default function ClientVendorMapping({ currentUser }) {
       const initial = {};
       mappedVendors.forEach(v => {
         const local = localStore[v.vendorGstin];
+        const g1Count = v.delayCountGstr1 ?? 0;
+        const g3bCount = v.delayCountGstr3b ?? 0;
         initial[v.vendorGstin] = {
-          gstr1: v.delayCountGstr1 ?? 0,
-          gstr3b: v.delayCountGstr3b ?? 0,
-          gstr1Months: v.delayedMonthsGstr1 || local?.gstr1Months || '',
-          gstr3bMonths: v.delayedMonthsGstr3b || local?.gstr3bMonths || ''
+          gstr1: g1Count,
+          gstr3b: g3bCount,
+          gstr1Months: g1Count === 0 ? '' : (v.delayedMonthsGstr1 || local?.gstr1Months || ''),
+          gstr3bMonths: g3bCount === 0 ? '' : (v.delayedMonthsGstr3b || local?.gstr3bMonths || '')
         };
       });
       setInlineCompliance(initial);
@@ -335,6 +347,9 @@ export default function ClientVendorMapping({ currentUser }) {
       setSelectedClient({ id: 'ALL', clientName: 'All Clients', isAllVendors: true });
       fetchMappedVendors('ALL');
     } else {
+      if (statusFilter === 'unassigned') {
+        setStatusFilter('all');
+      }
       if (clients.length > 0) {
         const target = (selectedClient?.id && selectedClient.id !== 'ALL') ? selectedClient : clients[0];
         setSelectedClient(target);
@@ -432,13 +447,15 @@ export default function ClientVendorMapping({ currentUser }) {
         const local = localStore[v.vendorGstin];
         const gstinUpper = (v.vendorGstin || '').trim().toUpperCase();
         const globalInfo = globalVendorMap[gstinUpper];
+        const g1Count = v.delayCountGstr1 ?? 0;
+        const g3bCount = v.delayCountGstr3b ?? 0;
         return {
           ...v,
           tradeName: v.tradeName || globalInfo?.tradeName || globalInfo?.traderName || '',
           legalName: v.legalName || globalInfo?.legalName || globalInfo?.name || '',
           gstStatus: (v.gstStatus && v.gstStatus.toLowerCase() !== 'unknown') ? v.gstStatus : (globalInfo?.status || globalInfo?.gstStatus || v.gstStatus || 'Active'),
-          delayedMonthsGstr1: v.delayedMonthsGstr1 || local?.gstr1Months || '',
-          delayedMonthsGstr3b: v.delayedMonthsGstr3b || local?.gstr3bMonths || ''
+          delayedMonthsGstr1: g1Count === 0 ? '' : (v.delayedMonthsGstr1 || local?.gstr1Months || ''),
+          delayedMonthsGstr3b: g3bCount === 0 ? '' : (v.delayedMonthsGstr3b || local?.gstr3bMonths || '')
         };
       });
 
@@ -447,6 +464,171 @@ export default function ClientVendorMapping({ currentUser }) {
       showToast(err.message || 'Failed to fetch mapped vendors', 'error');
     } finally {
       setVendorsLoading(false);
+    }
+  };
+
+  // Single helper so UI table and Excel/PDF/DOCX exports derive MSME registration uniformly
+  const getMsmeRegistrationDisplay = (vendor) => {
+    const raw = (vendor?.msmeStatus || '').trim().toUpperCase();
+    if (vendor?.msmeRegistered === true || raw === 'VERIFIED' || raw === 'YES') {
+      return { text: 'Registered', bg: '#dcfce7', color: '#15803d', border: '#bbf7d0', isRegistered: true };
+    }
+    if (vendor?.msmeRegistered === false || raw === 'NO') {
+      return { text: 'Not Registered', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1', isRegistered: false };
+    }
+    return { text: 'Not Checked', bg: '#f8fafc', color: '#64748b', border: '#e2e8f0', isRegistered: null };
+  };
+
+  const handleStopBulkRefresh = () => {
+    bulkRefreshCancelRef.current = true;
+  };
+
+  const handleBulkRefresh = async (mode) => {
+    if (bulkRefresh.running) return;
+    const targets = [];
+    const seen = new Set();
+    for (const v of filteredMappedVendors) {
+      const g = (v.vendorGstin || '').trim().toUpperCase();
+      if (g && !seen.has(g)) {
+        seen.add(g);
+        targets.push(g);
+      }
+    }
+    if (targets.length === 0) {
+      showToast('No vendors available to refresh.', 'error');
+      return;
+    }
+
+    const modeMeta = {
+      gst: {
+        label: 'GST Company Details',
+        prompt: `Refresh GST company details & filing history for ${targets.length} displayed vendor(s)?`
+      },
+      msme: {
+        label: 'MSME Registration',
+        prompt: `Refresh MSME registration status (PAN-to-MSME API) for ${targets.length} displayed vendor(s)?`
+      },
+      gstr7: {
+        label: 'GSTR-7 Status',
+        prompt: `Refresh GSTR-7 status via PAN-to-GST & GSTR-7 lookup for ${targets.length} displayed vendor(s)?`
+      }
+    }[mode];
+
+    if (!window.confirm(modeMeta.prompt)) return;
+
+    bulkRefreshCancelRef.current = false;
+    setBulkRefresh({ running: true, mode, done: 0, total: targets.length });
+
+    const actor = currentUser?.name || 'Admin';
+    const panPromises = new Map();
+    let okCount = 0;
+    let failCount = 0;
+    let lastError = '';
+    let idx = 0;
+    const concurrency = 3;
+
+    const patchVendorRow = (gstinUpper, updater) => {
+      setMappedVendors(prev => prev.map(row => (
+        (row.vendorGstin || '').trim().toUpperCase() === gstinUpper ? updater(row) : row
+      )));
+    };
+
+    const processOne = async (gstin) => {
+      if (mode === 'gst') {
+        const res = await apiClient.refreshSingleGstin(gstin, actor);
+        const ageYears = res?.registrationDate
+          ? Math.round(((Date.now() - new Date(res.registrationDate).getTime()) / (1000 * 60 * 60 * 24 * 365.25)) * 10) / 10
+          : undefined;
+        const nextGstr1Months = res ? ((res.delayCountGstr1 ?? 0) === 0 ? '' : (res.delayedMonthsGstr1 ?? '')) : row.delayedMonthsGstr1;
+        const nextGstr3bMonths = res ? ((res.delayCountGstr3b ?? 0) === 0 ? '' : (res.delayedMonthsGstr3b ?? '')) : row.delayedMonthsGstr3b;
+        try {
+          const stored = JSON.parse(localStorage.getItem('grc_delayed_months_store') || '{}');
+          stored[gstin] = { gstr1Months: nextGstr1Months || '', gstr3bMonths: nextGstr3bMonths || '' };
+          localStorage.setItem('grc_delayed_months_store', JSON.stringify(stored));
+        } catch (e) {}
+        patchVendorRow(gstin, (row) => ({
+          ...row,
+          tradeName: res?.tradeName || row.tradeName,
+          legalName: res?.legalName || row.legalName,
+          gstType: res?.gstType || row.gstType,
+          gstStatus: res?.gstStatus || row.gstStatus,
+          registrationDate: res?.registrationDate || row.registrationDate,
+          ageYears: ageYears !== undefined ? ageYears : row.ageYears,
+          delayCountGstr1: res?.delayCountGstr1 ?? row.delayCountGstr1,
+          delayCountGstr3b: res?.delayCountGstr3b ?? row.delayCountGstr3b,
+          delayedMonthsGstr1: res ? ((res.delayCountGstr1 ?? 0) === 0 ? '' : (res.delayedMonthsGstr1 ?? '')) : row.delayedMonthsGstr1,
+          delayedMonthsGstr3b: res ? ((res.delayCountGstr3b ?? 0) === 0 ? '' : (res.delayedMonthsGstr3b ?? '')) : row.delayedMonthsGstr3b,
+          aadhaarValidation: res?.aadhaarValidation ?? row.aadhaarValidation,
+          coreActivity: res?.coreActivity ?? row.coreActivity,
+          aggregateTurnover: res?.aggregateTurnover ?? row.aggregateTurnover,
+          panNumber: res?.panNumber || row.panNumber,
+          grcScore: res?.grcScore ?? row.grcScore
+        }));
+      } else if (mode === 'msme') {
+        const pan = gstin.length >= 12 ? gstin.slice(2, 12) : gstin;
+        let promise = panPromises.get(pan);
+        if (!promise) {
+          promise = apiClient.refreshMsmeByGstin(gstin, true).catch((err) => {
+            panPromises.delete(pan);
+            throw err;
+          });
+          panPromises.set(pan, promise);
+        }
+        const res = await promise;
+        if (res?.source === 'BLOCKED_LIMIT' || res?.source === 'API_ERROR') {
+          panPromises.delete(pan);
+          throw new Error(res.message || 'MSME lookup failed');
+        }
+        const st = (res?.msmeStatus || '').trim().toUpperCase();
+        const isReg = (st === 'VERIFIED' || st === 'YES') ? true : (st === 'NO' ? false : null);
+        patchVendorRow(gstin, (row) => ({
+          ...row,
+          msmeStatus: res?.msmeStatus ?? row.msmeStatus,
+          msmeRegistered: isReg
+        }));
+      } else if (mode === 'gstr7') {
+        const res = await apiClient.refreshGstr7FromApi(gstin, actor);
+        patchVendorRow(gstin, (row) => ({
+          ...row,
+          tdsApplicable: res?.tdsApplicable ?? row.tdsApplicable,
+          gstdNo: res?.gstdNo ?? row.gstdNo,
+          gstr7Status: res?.gstr7Status ?? row.gstr7Status,
+          gstr7DelayCount: res?.gstr7DelayCount ?? row.gstr7DelayCount,
+          gstr7MissedCount: res?.gstr7MissedCount ?? row.gstr7MissedCount,
+          grcScore: res?.grcScore ?? row.grcScore
+        }));
+      }
+    };
+
+    const worker = async () => {
+      while (!bulkRefreshCancelRef.current) {
+        const curIdx = idx++;
+        if (curIdx >= targets.length) break;
+        const gstin = targets[curIdx];
+        try {
+          await processOne(gstin);
+          okCount += 1;
+        } catch (err) {
+          failCount += 1;
+          lastError = err?.message || 'Unknown error';
+        } finally {
+          setBulkRefresh(prev => ({ ...prev, done: prev.done + 1 }));
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, worker));
+
+    const wasCancelled = bulkRefreshCancelRef.current;
+    setBulkRefresh({ running: false, mode: null, done: 0, total: 0 });
+    await fetchMappedVendors(activeTab === 'all-vendors' ? 'ALL' : selectedClient?.id);
+
+    if (wasCancelled) {
+      showToast(`${modeMeta.label} stopped: ${okCount} updated${failCount ? `, ${failCount} failed` : ''}.`, okCount > 0 ? 'success' : 'error');
+    } else if (failCount > 0) {
+      showToast(`${modeMeta.label}: ${okCount} updated, ${failCount} failed${lastError ? ` (${lastError})` : ''}`, okCount > 0 ? 'success' : 'error');
+    } else {
+      showToast(`${modeMeta.label} updated for ${okCount} vendor(s)!`);
     }
   };
 
@@ -491,7 +673,10 @@ export default function ClientVendorMapping({ currentUser }) {
         ...prev,
         [vendorGstin]: {
           ...existing,
-          [field]: num
+          [field]: num,
+          ...(num === 0
+            ? { [field === 'gstr1' ? 'gstr1Months' : 'gstr3bMonths']: '' }
+            : {})
         }
       };
     });
@@ -543,12 +728,16 @@ export default function ClientVendorMapping({ currentUser }) {
         if (res.status === 'fulfilled') {
           successCount++;
           const val = res.value;
+          const nextC1 = val.updated?.delayCountGstr1 ?? val.updated?.delay_count_gstr1 ?? 0;
+          const nextC3b = val.updated?.delayCountGstr3b ?? val.updated?.delay_count_gstr3b ?? 0;
+          const nextM1 = nextC1 === 0 ? '' : (val.updated?.delayedMonthsGstr1 ?? '');
+          const nextM3b = nextC3b === 0 ? '' : (val.updated?.delayedMonthsGstr3b ?? '');
           successfulUpdates[gstin] = {
             ...val.updated,
-            delayCountGstr1: val.updated?.delayCountGstr1 ?? val.updated?.delay_count_gstr1 ?? 0,
-            delayCountGstr3b: val.updated?.delayCountGstr3b ?? val.updated?.delay_count_gstr3b ?? 0,
-            delayedMonthsGstr1: val.updated?.delayedMonthsGstr1 || val.savedM1,
-            delayedMonthsGstr3b: val.updated?.delayedMonthsGstr3b || val.savedM3b
+            delayCountGstr1: nextC1,
+            delayCountGstr3b: nextC3b,
+            delayedMonthsGstr1: nextM1,
+            delayedMonthsGstr3b: nextM3b
           };
         } else {
           failCount++;
@@ -748,6 +937,7 @@ export default function ClientVendorMapping({ currentUser }) {
         ...prev,
         [gstin]: {
           ...existing,
+          [field]: standardized.length,
           [field === 'gstr1' ? 'gstr1Months' : 'gstr3bMonths']: monthsStr
         }
       };
@@ -777,13 +967,18 @@ export default function ClientVendorMapping({ currentUser }) {
 
       const updated = await apiClient.updateDetails(vendorGstin, payload);
 
-      // Save to localStorage so refreshes always retain them
+      const nextC1 = updated.delayCountGstr1 ?? 0;
+      const nextC3b = updated.delayCountGstr3b ?? 0;
+      const nextM1 = nextC1 === 0 ? '' : (updated.delayedMonthsGstr1 ?? '');
+      const nextM3b = nextC3b === 0 ? '' : (updated.delayedMonthsGstr3b ?? '');
+
+      // Save reconciled months to localStorage
       try {
         const stored = JSON.parse(localStorage.getItem('grc_delayed_months_store') || '{}');
         stored[vendorGstin] = {
           ...(stored[vendorGstin] || {}),
-          gstr1Months: m1,
-          gstr3bMonths: m3b
+          gstr1Months: nextM1,
+          gstr3bMonths: nextM3b
         };
         localStorage.setItem('grc_delayed_months_store', JSON.stringify(stored));
       } catch (e) {}
@@ -793,10 +988,10 @@ export default function ClientVendorMapping({ currentUser }) {
         if (v.vendorGstin === vendorGstin) {
           return {
             ...v,
-            delayCountGstr1: updated.delayCountGstr1,
-            delayCountGstr3b: updated.delayCountGstr3b,
-            delayedMonthsGstr1: updated.delayedMonthsGstr1 || m1,
-            delayedMonthsGstr3b: updated.delayedMonthsGstr3b || m3b,
+            delayCountGstr1: nextC1,
+            delayCountGstr3b: nextC3b,
+            delayedMonthsGstr1: nextM1,
+            delayedMonthsGstr3b: nextM3b,
             grcScore: updated.grcScore
           };
         }
@@ -807,10 +1002,10 @@ export default function ClientVendorMapping({ currentUser }) {
       setInlineCompliance(prev => ({
         ...prev,
         [vendorGstin]: {
-          gstr1: updated.delayCountGstr1,
-          gstr3b: updated.delayCountGstr3b,
-          gstr1Months: updated.delayedMonthsGstr1 || m1,
-          gstr3bMonths: updated.delayedMonthsGstr3b || m3b
+          gstr1: nextC1,
+          gstr3b: nextC3b,
+          gstr1Months: nextM1,
+          gstr3bMonths: nextM3b
         }
       }));
 
@@ -974,9 +1169,7 @@ export default function ClientVendorMapping({ currentUser }) {
       registrySearch: ''
     });
 
-    if (allAvailableVendors.length === 0) {
-      apiClient.getDetails().then(v => setAllAvailableVendors(v || [])).catch(() => {});
-    }
+    apiClient.getDetails(true).then(v => setAllAvailableVendors(v || [])).catch(() => {});
 
     setShowSetupModal(true);
   };
@@ -1024,9 +1217,7 @@ export default function ClientVendorMapping({ currentUser }) {
       registrySearch: ''
     });
 
-    if (allAvailableVendors.length === 0) {
-      apiClient.getDetails().then(v => setAllAvailableVendors(v || [])).catch(() => {});
-    }
+    apiClient.getDetails(true).then(v => setAllAvailableVendors(v || [])).catch(() => {});
 
     setShowSetupModal(true);
   };
@@ -1483,21 +1674,67 @@ export default function ClientVendorMapping({ currentUser }) {
   const openMapModal = async (client) => {
     setSelectedGstinsToMap(new Set());
     setMapSearch('');
+    setMapFilterMode('all');
     setMapActionType('append');
     setShowMapModal(true);
     setAllVendorsLoading(true);
 
     try {
-      const [vendors, assignedMap] = await Promise.all([
-        apiClient.getDetails(),
-        apiClient.getAssignedVendors().catch(() => ({}))
+      const isSuperAdmin = currentUser?.role === 'super_admin';
+      const [vendors, assignedMap, trashedList] = await Promise.all([
+        apiClient.getDetails(true),
+        apiClient.getAssignedVendors().catch(() => ({})),
+        isSuperAdmin ? apiClient.getTrashedGstins().catch(() => []) : Promise.resolve([])
       ]);
       setAllAvailableVendors(vendors || []);
       setAssignedVendorsMap(assignedMap || {});
+      setTrashedDbVendors(Array.isArray(trashedList) ? trashedList : []);
     } catch (err) {
       showToast(err.message || 'Failed to load vendor registry', 'error');
     } finally {
       setAllVendorsLoading(false);
+    }
+  };
+
+  const handleRestoreAndMapTrashed = async (gstin) => {
+    if (!selectedClient || !gstin) return;
+    setMappingSubmitting(true);
+    try {
+      await apiClient.restoreGstin(gstin);
+      await apiClient.mapVendors(selectedClient.id, [gstin]);
+      setTrashedDbVendors(prev => prev.filter(v => v.gstin !== gstin));
+      const fresh = await apiClient.getDetails(true).catch(() => []);
+      if (fresh.length) setAllAvailableVendors(fresh);
+      const assigned = await apiClient.getAssignedVendors().catch(() => ({}));
+      setAssignedVendorsMap(assigned || {});
+      fetchMappedVendors(selectedClient.id);
+      fetchClients(selectedClient.id);
+      showToast(`Restored & mapped ${gstin} to ${selectedClient.clientName}`);
+    } catch (err) {
+      showToast(err.message || 'Failed to restore & map vendor', 'error');
+    } finally {
+      setMappingSubmitting(false);
+    }
+  };
+
+  const handleQuickAssignVendor = async (targetClient) => {
+    if (!quickAssignVendor || !targetClient?.id) return;
+    const gstin = quickAssignVendor.vendorGstin || quickAssignVendor.gstin;
+    setQuickAssignSubmitting(true);
+    try {
+      await apiClient.mapVendors(targetClient.id, [gstin]);
+      showToast(`Mapped "${getVendorDisplayName(quickAssignVendor)}" to ${targetClient.clientName}`);
+      setQuickAssignVendor(null);
+      if (activeTab === 'all-vendors') {
+        fetchMappedVendors('ALL');
+      } else if (selectedClient?.id) {
+        fetchMappedVendors(selectedClient.id);
+      }
+      fetchClients(selectedClient?.id);
+    } catch (err) {
+      showToast(err.message || 'Failed to assign vendor to client', 'error');
+    } finally {
+      setQuickAssignSubmitting(false);
     }
   };
 
@@ -1837,6 +2074,7 @@ export default function ClientVendorMapping({ currentUser }) {
         ...(isAllVendorsExport ? [{ key: 'clientName', width: 28 }] : []),
         { key: 'companyName', width: 38 },
         { key: 'gstn', width: 18 },
+        { key: 'msme', width: 16 },
         { key: 'type', width: 22 },
         { key: 'age', width: 10 },
         { key: 'gstStatus', width: 13 },
@@ -1855,6 +2093,7 @@ export default function ClientVendorMapping({ currentUser }) {
         ...(isAllVendorsExport ? ['Client Name'] : []),
         'Supplier Name',
         'GSTN',
+        'MSME',
         'Type',
         'Age',
         'GST Status',
@@ -2041,11 +2280,14 @@ export default function ClientVendorMapping({ currentUser }) {
           });
         }
 
+        const msmeInfo = getMsmeRegistrationDisplay(v);
+
         const rowValues = [
           idx + 1,
           ...(isAllVendorsExport ? [v.linkedClients && v.linkedClients.length > 0 ? v.linkedClients.map(c => c.clientName).join(', ') : (v.clientName || 'Unassigned')] : []),
           '', // Populated with richText below (Supplier Name)
           v.vendorGstin,
+          msmeInfo.text,
           v.gstType || 'Partnership',
           ageDisplay,
           v.gstStatus || 'Active',
@@ -2062,8 +2304,8 @@ export default function ClientVendorMapping({ currentUser }) {
         row.height = (gstr1Months || gstr3bMonths) ? 32 : 22;
 
         // Apply Base Borders & Fonts to all cells in this row
-        const centerCols = [1, 5 + offset, 6 + offset, 10 + offset, 13 + offset];
-        const centerDelayCols = [7 + offset, 8 + offset];
+        const centerCols = [1, 4 + offset, 6 + offset, 7 + offset, 11 + offset, 14 + offset];
+        const centerDelayCols = [8 + offset, 9 + offset];
         if (isAllVendorsExport) centerCols.push(2); // Center Client column
 
         row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
@@ -2088,39 +2330,45 @@ export default function ClientVendorMapping({ currentUser }) {
         } else {
           // Individual Scenario Highlights:
 
+          // MSME Registered badge color
+          if (msmeInfo.isRegistered === true) {
+            const c = row.getCell(4 + offset);
+            c.font = { name: 'Arial', size: 9.5, bold: true, color: { argb: 'FF15803D' } };
+          }
+
           // Scenario 1: GSTR3B cell
           if (gstr3bVal > 2) {
-            const c = row.getCell(8 + offset);
+            const c = row.getCell(9 + offset);
             c.fill = FILL_SOFT_RED;
           } else if (gstr3bVal >= 1) {
-            const c = row.getCell(8 + offset);
+            const c = row.getCell(9 + offset);
             c.fill = FILL_YELLOW;
           }
 
           // Scenario 3: Aadhaar cell
           if ((isTrader || isPropOrPartner) && isAadhaarNo) {
-            const c = row.getCell(10 + offset);
+            const c = row.getCell(11 + offset);
             c.fill = FILL_SOFT_RED;
             c.font = FONT_SOFT_RED;
           }
 
           // Scenario 4: Turnover cell
           if (isLowTurnover) {
-            const c = row.getCell(12 + offset);
+            const c = row.getCell(13 + offset);
             c.fill = FILL_YELLOW;
             c.font = FONT_YELLOW;
           }
 
           // Scenario 5: Age cell
           if (isYoungAge) {
-            const c = row.getCell(5 + offset);
+            const c = row.getCell(6 + offset);
             c.fill = FILL_YELLOW;
             c.font = FONT_YELLOW;
           }
 
           // Scenario 7: GSTR7R cell
           if (isTrader && isGstr7NA) {
-            const c = row.getCell(9 + offset);
+            const c = row.getCell(10 + offset);
             c.fill = FILL_SOFT_RED;
             c.font = FONT_SOFT_RED;
           }
@@ -2128,8 +2376,8 @@ export default function ClientVendorMapping({ currentUser }) {
 
         // Apply RichText values with colored dots and bold red delayed months
         row.getCell(isAllVendorsExport ? 3 : 2).value = { richText: companyRichText };
-        row.getCell(7 + offset).value = { richText: gstr1RichText };
-        row.getCell(8 + offset).value = { richText: gstr3bRichText };
+        row.getCell(8 + offset).value = { richText: gstr1RichText };
+        row.getCell(9 + offset).value = { richText: gstr3bRichText };
       });
 
       // Write to buffer and trigger browser download
@@ -2214,8 +2462,12 @@ export default function ClientVendorMapping({ currentUser }) {
       const companyDotColorHex = isEntireRowRed || (typeof gstr3bVal === 'number' && gstr3bVal > 2) || isScoreRisky ? '#dc2626' : ((typeof gstr3bVal === 'number' && gstr3bVal >= 1) || gstr1Val >= 1 || (v.grcScore !== null && Number(v.grcScore) >= 20) ? '#f59e0b' : '#10b981');
       const gstr1DotColorHex = gstr1Val > 2 ? '#dc2626' : (gstr1Val >= 1 ? '#f59e0b' : '#10b981');
 
+      const msmeInfo = getMsmeRegistrationDisplay(v);
+
       return {
         gstin,
+        msmeText: msmeInfo.text,
+        msmeRegistered: msmeInfo.isRegistered,
         companyName: getVendorDisplayName(v),
         clientName: v.clientName || 'N/A',
         clientId: v.clientId,
@@ -2405,7 +2657,9 @@ export default function ClientVendorMapping({ currentUser }) {
       list = list.filter(v => v.clientId === targetClientId);
     }
 
-    if (statusFilter === 'delayed-gstr1') {
+    if (statusFilter === 'unassigned') {
+      list = list.filter(v => !v.clientId || v.clientName === 'Unassigned');
+    } else if (statusFilter === 'delayed-gstr1') {
       list = list.filter(v => (inlineCompliance[v.vendorGstin]?.gstr1 ?? v.delayCountGstr1 ?? 0) > 0);
     } else if (statusFilter === 'delayed-gstr3b') {
       list = list.filter(v => (inlineCompliance[v.vendorGstin]?.gstr3b ?? v.delayCountGstr3b ?? 0) > 0);
@@ -2491,16 +2745,43 @@ export default function ClientVendorMapping({ currentUser }) {
 
   const availableVendorsFiltered = useMemo(() => {
     const q = mapSearch.trim().toLowerCase();
-    return allAvailableVendors.filter(v => {
+    const matchesSearch = (v) => {
+      if (!q) return true;
       const displayName = getVendorDisplayName(v).toLowerCase();
-      const matchText = !q || 
-        displayName.includes(q) ||
+      return displayName.includes(q) ||
         (v.gstin && v.gstin.toLowerCase().includes(q)) ||
         (v.tradeName && v.tradeName.toLowerCase().includes(q)) ||
         (v.legalName && v.legalName.toLowerCase().includes(q));
-      return matchText;
+    };
+
+    if (mapFilterMode === 'trashed') {
+      return (trashedDbVendors || []).filter(matchesSearch);
+    }
+
+    let filtered = (allAvailableVendors || []).filter(v => {
+      if (!matchesSearch(v)) return false;
+      if (mapFilterMode === 'unassigned') {
+        return !assignedVendorsMap[v.gstin];
+      }
+      return true;
     });
-  }, [allAvailableVendors, mapSearch]);
+
+    // Prioritize unassigned DB vendors first, then other-client vendors, then already mapped to this client
+    return filtered.sort((a, b) => {
+      const aCur = mappedVendors.some(m => m.vendorGstin === a.gstin) ? 2 : (assignedVendorsMap[a.gstin] ? 1 : 0);
+      const bCur = mappedVendors.some(m => m.vendorGstin === b.gstin) ? 2 : (assignedVendorsMap[b.gstin] ? 1 : 0);
+      if (aCur !== bCur) return aCur - bCur;
+      return getVendorDisplayName(a).localeCompare(getVendorDisplayName(b));
+    });
+  }, [allAvailableVendors, trashedDbVendors, mapSearch, mapFilterMode, assignedVendorsMap, mappedVendors]);
+
+  const unassignedDbCount = useMemo(() => {
+    return (allAvailableVendors || []).filter(v => !assignedVendorsMap[v.gstin]).length;
+  }, [allAvailableVendors, assignedVendorsMap]);
+
+  const unassignedMappedCount = useMemo(() => {
+    return (mappedVendors || []).filter(v => !v.clientId || v.clientName === 'Unassigned').length;
+  }, [mappedVendors]);
 
   const totalVendorsInSheet = useMemo(() => {
     return parsedImportData.reduce((acc, c) => acc + (c.vendors?.length || 0), 0);
@@ -3418,6 +3699,69 @@ export default function ClientVendorMapping({ currentUser }) {
           background: #f1f5f9;
           color: #0f172a;
           border-color: #94a3b8;
+        }
+
+        .btn-refresh-action {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.35rem;
+          padding: 0.45rem 0.78rem;
+          font-family: inherit;
+          font-size: 0.78rem;
+          font-weight: 700;
+          border-radius: 8px;
+          cursor: pointer;
+          transition: all 0.15s;
+          white-space: nowrap;
+        }
+        .btn-refresh-action:disabled {
+          opacity: 0.55;
+          cursor: not-allowed;
+        }
+        .btn-refresh-gst {
+          color: #1d4ed8;
+          background: #eff6ff;
+          border: 1px solid #bfdbfe;
+        }
+        .btn-refresh-gst:hover:not(:disabled) {
+          background: #dbeafe;
+          border-color: #93c5fd;
+        }
+        .btn-refresh-msme {
+          color: #15803d;
+          background: #f0fdf4;
+          border: 1px solid #bbf7d0;
+        }
+        .btn-refresh-msme:hover:not(:disabled) {
+          background: #dcfce7;
+          border-color: #86efac;
+        }
+        .btn-refresh-gstr7 {
+          color: #6d28d9;
+          background: #f5f3ff;
+          border: 1px solid #ddd6fe;
+        }
+        .btn-refresh-gstr7:hover:not(:disabled) {
+          background: #ede9fe;
+          border-color: #c4b5fd;
+        }
+        .btn-refresh-stop {
+          color: #dc2626;
+          background: #fef2f2;
+          border: 1px solid #fecaca;
+        }
+        .btn-refresh-stop:hover {
+          background: #fee2e2;
+        }
+        .msme-reg-badge {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          padding: 0.2rem 0.55rem;
+          border-radius: 999px;
+          font-size: 0.74rem;
+          font-weight: 700;
+          white-space: nowrap;
         }
 
         .btn-danger-sm {
@@ -4891,6 +5235,15 @@ export default function ClientVendorMapping({ currentUser }) {
               {selectedClient && selectedClient.id !== 'ALL' && (
                 <>
                   <button
+                    type="button"
+                    className="btn-primary-gradient"
+                    onClick={() => openMapModal(selectedClient)}
+                    title="Map or restore vendors from database to this client"
+                    style={{ padding: '0.5rem 0.9rem', fontSize: '0.82rem' }}
+                  >
+                    <Plus size={15} /> Map Vendors
+                  </button>
+                  <button
                     className="btn-secondary-sm"
                     onClick={(e) => openSetupModalForClient(selectedClient, e)}
                     title="Edit client details, persistent logo, and mapped vendors"
@@ -5041,6 +5394,15 @@ export default function ClientVendorMapping({ currentUser }) {
             >
               All ({mappedVendors.length})
             </button>
+            {activeTab === 'all-vendors' && (
+              <button
+                className={`filter-chip ${statusFilter === 'unassigned' ? 'active' : ''}`}
+                onClick={() => setStatusFilter('unassigned')}
+                title="Show vendors present in database that are not mapped to any client"
+              >
+                Unassigned ({unassignedMappedCount})
+              </button>
+            )}
             <button
               className={`filter-chip ${statusFilter === 'delayed-gstr1' ? 'active' : ''}`}
               onClick={() => setStatusFilter('delayed-gstr1')}
@@ -5068,7 +5430,60 @@ export default function ClientVendorMapping({ currentUser }) {
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap', maxWidth: '100%' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', maxWidth: '100%' }}>
+          <button
+            type="button"
+            className="btn-refresh-action btn-refresh-gst"
+            onClick={() => handleBulkRefresh('gst')}
+            disabled={bulkRefresh.running || !filteredMappedVendors.length}
+            title="Fetch latest GST company details & filing delays for displayed vendors"
+          >
+            {bulkRefresh.running && bulkRefresh.mode === 'gst' ? (
+              <><Loader2 size={14} className="spin-icon" /> Refreshing GST ({bulkRefresh.done}/{bulkRefresh.total})</>
+            ) : (
+              <><RefreshCw size={14} /> Refresh GST</>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className="btn-refresh-action btn-refresh-msme"
+            onClick={() => handleBulkRefresh('msme')}
+            disabled={bulkRefresh.running || !filteredMappedVendors.length}
+            title="Refresh MSME registration status (Registered / Not Registered) for displayed vendors"
+          >
+            {bulkRefresh.running && bulkRefresh.mode === 'msme' ? (
+              <><Loader2 size={14} className="spin-icon" /> Refreshing MSME ({bulkRefresh.done}/{bulkRefresh.total})</>
+            ) : (
+              <><ShieldCheck size={14} /> Refresh MSME</>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className="btn-refresh-action btn-refresh-gstr7"
+            onClick={() => handleBulkRefresh('gstr7')}
+            disabled={bulkRefresh.running || !filteredMappedVendors.length}
+            title="Refresh GSTR-7 status via PAN-to-GST & GSTR-7 lookup for displayed vendors"
+          >
+            {bulkRefresh.running && bulkRefresh.mode === 'gstr7' ? (
+              <><Loader2 size={14} className="spin-icon" /> Refreshing GSTR-7 ({bulkRefresh.done}/{bulkRefresh.total})</>
+            ) : (
+              <><FileText size={14} /> Refresh GSTR-7</>
+            )}
+          </button>
+
+          {bulkRefresh.running && (
+            <button
+              type="button"
+              className="btn-refresh-action btn-refresh-stop"
+              onClick={handleStopBulkRefresh}
+              title="Stop ongoing refresh"
+            >
+              <X size={14} /> Stop
+            </button>
+          )}
+
           <button
             type="button"
             className={`btn-save-compliance ${savedSuccessFlash ? 'is-saved' : modifiedGstins.size > 0 ? 'has-changes' : 'no-changes'}`}
@@ -5277,6 +5692,7 @@ export default function ClientVendorMapping({ currentUser }) {
                     </div>
                   </th>
                   <th style={{ minWidth: '150px', textAlign: 'center' }}>GSTN</th>
+                  <th style={{ minWidth: '125px', textAlign: 'center' }}>MSME</th>
                   <th style={{ minWidth: '130px', textAlign: 'center' }}>Type</th>
                   <th style={{ width: '60px', textAlign: 'center' }}>Age</th>
                   <th style={{ width: '85px', textAlign: 'center' }}>GST Status</th>
@@ -5374,7 +5790,9 @@ export default function ClientVendorMapping({ currentUser }) {
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
                             <span
                               className={`vendor-client-badge ${!vendor.clientName || vendor.clientName === 'Unassigned' ? 'is-unassigned' : ''}`}
-                              title={vendor.clientName && vendor.clientName !== 'Unassigned' ? `Client: ${vendor.clientName}. Click to switch to this client.` : 'This vendor is not yet mapped to any client'}
+                              title={vendor.clientName && vendor.clientName !== 'Unassigned'
+                                ? `Client: ${vendor.clientName}. Click to switch to this client.`
+                                : (clients.length > 0 ? 'Unassigned (in database). Click to map to a client.' : 'Unassigned — add a client first in By Client view.')}
                               onClick={() => {
                                 if (vendor.clientId) {
                                   const c = clients.find(item => item.id === vendor.clientId);
@@ -5382,18 +5800,25 @@ export default function ClientVendorMapping({ currentUser }) {
                                     setSelectedClient(c);
                                     handleSwitchTab('by-client');
                                   }
+                                } else if (clients.length > 0) {
+                                  setQuickAssignVendor(vendor);
+                                } else {
+                                  handleSwitchTab('by-client');
                                 }
                               }}
                               style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: '5px',
-                                cursor: vendor.clientId ? 'pointer' : 'default',
+                                cursor: 'pointer',
                                 fontWeight: 600
                               }}
                             >
                               <Building2 size={12} style={{ opacity: 0.7 }} />
                               <span>{vendor.clientName || 'Unassigned'}</span>
+                              {(!vendor.clientName || vendor.clientName === 'Unassigned') && clients.length > 0 && (
+                                <Plus size={11} style={{ marginLeft: '2px' }} />
+                              )}
                             </span>
 
                             {extraClientsCount > 0 && (
@@ -5458,6 +5883,29 @@ export default function ClientVendorMapping({ currentUser }) {
                             {copiedGstin === gstin ? <Check size={13} color="#16a34a" /> : <Copy size={13} />}
                           </button>
                         </div>
+                      </td>
+
+                      {/* MSME Registered (Yes / No / Not Checked only) */}
+                      <td style={{ textAlign: 'center' }}>
+                        {(() => {
+                          const msmeInfo = getMsmeRegistrationDisplay(vendor);
+                          return (
+                            <span
+                              className="msme-reg-badge"
+                              style={isEntireRowRed ? {
+                                backgroundColor: '#ffffff',
+                                color: '#dc2626',
+                                border: '1px solid #fca5a5'
+                              } : {
+                                backgroundColor: msmeInfo.bg,
+                                color: msmeInfo.color,
+                                border: `1px solid ${msmeInfo.border}`
+                              }}
+                            >
+                              {msmeInfo.text}
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       {/* Type */}
@@ -5667,7 +6115,7 @@ export default function ClientVendorMapping({ currentUser }) {
                     {isExpandedClients && (
                       <tr className="vendor-clients-expanded-drawer" style={{ backgroundColor: '#faf5ff' }}>
                         <td
-                          colSpan={activeTab === 'all-vendors' ? 14 : 13}
+                          colSpan={activeTab === 'all-vendors' ? 15 : 14}
                           style={{
                             padding: '0.65rem 1.25rem',
                             borderTop: '1px dashed #d8b4fe',
@@ -6097,7 +6545,6 @@ export default function ClientVendorMapping({ currentUser }) {
                             const name = (getVendorDisplayName(v) || '').toLowerCase();
                             return gstin.includes(q) || name.includes(q);
                           })
-                          .slice(0, 100)
                           .map(v => {
                             const isChecked = setupClient.selectedRegistryGstins.has(v.gstin);
                             return (
@@ -6352,16 +6799,45 @@ export default function ClientVendorMapping({ currentUser }) {
               <button onClick={() => setShowMapModal(false)} className="btn-ghost-sm"><X size={18} /></button>
             </div>
             <div className="modal-body" style={{ maxHeight: '550px', overflowY: 'auto' }}>
-              <div style={{ marginBottom: '1rem', position: 'relative' }}>
-                <Search size={16} style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="Search available vendors by name or GSTIN..."
-                  value={mapSearch}
-                  onChange={(e) => setMapSearch(e.target.value)}
-                  style={{ paddingLeft: '2.4rem' }}
-                />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginBottom: '1rem' }}>
+                <div style={{ position: 'relative' }}>
+                  <Search size={16} style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} />
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Search all database vendors by name or GSTIN..."
+                    value={mapSearch}
+                    onChange={(e) => setMapSearch(e.target.value)}
+                    style={{ paddingLeft: '2.4rem' }}
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className={`filter-chip ${mapFilterMode === 'all' ? 'active' : ''}`}
+                    onClick={() => setMapFilterMode('all')}
+                  >
+                    All DB Vendors ({allAvailableVendors.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`filter-chip ${mapFilterMode === 'unassigned' ? 'active' : ''}`}
+                    onClick={() => setMapFilterMode('unassigned')}
+                    title="Show vendors removed from client mappings or not mapped to any client yet"
+                  >
+                    Unassigned ({unassignedDbCount})
+                  </button>
+                  {currentUser?.role === 'super_admin' && trashedDbVendors.length > 0 && (
+                    <button
+                      type="button"
+                      className={`filter-chip ${mapFilterMode === 'trashed' ? 'active' : ''}`}
+                      onClick={() => setMapFilterMode('trashed')}
+                      title="Show soft-deleted vendors in Trash that can be restored & mapped"
+                    >
+                      In Trash ({trashedDbVendors.length})
+                    </button>
+                  )}
+                </div>
               </div>
 
               {allVendorsLoading ? (
@@ -6369,13 +6845,55 @@ export default function ClientVendorMapping({ currentUser }) {
                   <Loader2 size={28} className="spin-icon" style={{ margin: '0 auto 0.5rem', color: '#7c3aed' }} />
                   <div>Loading vendor registry...</div>
                 </div>
+              ) : availableVendorsFiltered.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '2.25rem 1rem', color: '#64748b', fontSize: '0.88rem' }}>
+                  No vendors match your current search or filter.
+                </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-                  {availableVendorsFiltered.slice(0, 100).map(vendor => {
+                  {availableVendorsFiltered.map(vendor => {
                     const gstin = vendor.gstin;
+                    if (mapFilterMode === 'trashed') {
+                      return (
+                        <div
+                          key={gstin}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '0.75rem',
+                            flexWrap: 'wrap',
+                            padding: '0.65rem 0.9rem',
+                            borderRadius: '8px',
+                            border: '1px solid #fecaca',
+                            background: '#fef2f2'
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a' }}>
+                              {getVendorDisplayName(vendor) || 'Unnamed Vendor'}
+                            </div>
+                            <div style={{ fontSize: '0.78rem', color: '#64748b', fontFamily: 'monospace' }}>
+                              {gstin}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn-primary-gradient"
+                            disabled={mappingSubmitting}
+                            onClick={() => handleRestoreAndMapTrashed(gstin)}
+                            style={{ padding: '0.4rem 0.75rem', fontSize: '0.76rem' }}
+                          >
+                            <RotateCcw size={13} /> Restore & Map
+                          </button>
+                        </div>
+                      );
+                    }
+
                     const assignedInfo = assignedVendorsMap[gstin];
                     const isAlreadyMappedToCurrent = mappedVendors.some(m => m.vendorGstin === gstin);
                     const isMappedToOther = assignedInfo && assignedInfo.clientId !== selectedClient.id;
+                    const isUnassigned = !assignedInfo;
                     const isSelected = selectedGstinsToMap.has(gstin);
 
                     return (
@@ -6389,6 +6907,8 @@ export default function ClientVendorMapping({ currentUser }) {
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'space-between',
+                          gap: '0.6rem',
+                          flexWrap: 'wrap',
                           padding: '0.65rem 0.9rem',
                           borderRadius: '8px',
                           border: isSelected ? '1.5px solid #7c3aed' : '1px solid #e2e8f0',
@@ -6397,7 +6917,7 @@ export default function ClientVendorMapping({ currentUser }) {
                           opacity: isAlreadyMappedToCurrent ? 0.7 : 1
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
                           <div>
                             {isAlreadyMappedToCurrent ? (
                               <CheckSquare size={18} color="#16a34a" />
@@ -6407,7 +6927,7 @@ export default function ClientVendorMapping({ currentUser }) {
                               <Square size={18} color="#94a3b8" />
                             )}
                           </div>
-                          <div>
+                          <div style={{ minWidth: 0 }}>
                             <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a' }}>
                               {getVendorDisplayName(vendor) || 'Unnamed Vendor'}
                             </div>
@@ -6417,14 +6937,19 @@ export default function ClientVendorMapping({ currentUser }) {
                           </div>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                          {isUnassigned && (
+                            <span style={{ fontSize: '0.72rem', background: '#eff6ff', color: '#1d4ed8', padding: '0.2rem 0.5rem', borderRadius: '6px', fontWeight: 700 }}>
+                              Unassigned (In DB)
+                            </span>
+                          )}
                           {isAlreadyMappedToCurrent && (
                             <span style={{ fontSize: '0.72rem', background: '#dcfce7', color: '#16a34a', padding: '0.2rem 0.5rem', borderRadius: '6px', fontWeight: 700 }}>
                               Already Mapped
                             </span>
                           )}
                           {isMappedToOther && (
-                            <span style={{ fontSize: '0.72rem', background: '#fffbeb', color: '#b45309', padding: '0.2rem 0.5rem', borderRadius: '6px', fontWeight: 700 }} title={`Mapped to ${assignedInfo.clientName}. Selecting will reassign to this client.`}>
+                            <span style={{ fontSize: '0.72rem', background: '#fffbeb', color: '#b45309', padding: '0.2rem 0.5rem', borderRadius: '6px', fontWeight: 700 }} title={`Also mapped to ${assignedInfo.clientName}. Selecting maps this vendor here too.`}>
                               Mapped to: {assignedInfo.clientName}
                             </span>
                           )}
@@ -7203,6 +7728,62 @@ export default function ClientVendorMapping({ currentUser }) {
                   <Edit2 size={15} /> Download DOCX
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {quickAssignVendor && (
+        <div className="modal-overlay" onClick={() => !quickAssignSubmitting && setQuickAssignVendor(null)}>
+          <div className="modal-card" style={{ maxWidth: '480px', width: '94%' }} onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3 className="modal-title">Assign Vendor to Client</h3>
+                <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '2px' }}>
+                  {getVendorDisplayName(quickAssignVendor)} ({quickAssignVendor.vendorGstin || quickAssignVendor.gstin})
+                </div>
+              </div>
+              <button onClick={() => !quickAssignSubmitting && setQuickAssignVendor(null)} className="btn-ghost-sm">
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ maxHeight: '360px', overflowY: 'auto' }}>
+              {clients.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '1.5rem', color: '#64748b' }}>
+                  No clients created yet. Switch to Client-Wise Assessment to add a client first.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  {clients.map(c => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      disabled={quickAssignSubmitting}
+                      onClick={() => handleQuickAssignVendor(c)}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '0.65rem 0.9rem',
+                        borderRadius: '8px',
+                        border: '1px solid #e2e8f0',
+                        background: '#ffffff',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                        width: '100%'
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: '0.88rem', color: '#0f172a' }}>{c.clientName}</div>
+                        <div style={{ fontSize: '0.74rem', color: '#64748b', fontFamily: 'monospace' }}>{c.clientGstin}</div>
+                      </div>
+                      <span style={{ fontSize: '0.75rem', fontWeight: 700, color: '#7c3aed' }}>
+                        {quickAssignSubmitting ? 'Mapping...' : 'Map Here →'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

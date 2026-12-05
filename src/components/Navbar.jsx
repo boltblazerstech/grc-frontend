@@ -10,6 +10,9 @@ const Navbar = ({ onRecalculateAll, isRecalculating, currentUser, onLogout, show
     const onGstr7Page = location.pathname === '/gstr7-master';
     const onClientMappingPage = location.pathname === '/admin/client-mapping';
     const onInvoicePage = location.pathname === '/create-invoice' || location.pathname === '/invoice';
+    const onTrashPage = location.pathname === '/trash';
+    const onMasterViewPage = location.pathname === '/grc/master-view';
+    const showBackToDashboard = Boolean(currentUser && (onGstr7Page || onClientMappingPage || onInvoicePage || onTrashPage || onMasterViewPage || showSuperAdmin));
     const [showProfile, setShowProfile] = useState(false);
     const [showSettings, setShowSettings] = useState(false);
     const [scrolled, setScrolled] = useState(false);
@@ -109,12 +112,29 @@ const Navbar = ({ onRecalculateAll, isRecalculating, currentUser, onLogout, show
                     gap: 0.45rem;
                     flex-wrap: wrap;
                     justify-content: flex-end;
+                    flex: 1 1 auto;
+                    margin-left: 0.75rem;
                     min-width: 0;
                 }
-                @media (max-width: 1100px) {
+                .navbar-dashboard-btn {
+                    margin-right: auto;
+                }
+                @media (max-width: 1220px) {
                     .navbar-btn {
                         padding: 0.4rem 0.65rem;
                         font-size: 0.78rem;
+                    }
+                    .navbar-actions-wrap {
+                        width: 100%;
+                        flex-basis: 100%;
+                        margin-left: 0;
+                        justify-content: flex-start;
+                    }
+                    .navbar-dashboard-btn {
+                        margin-right: 0;
+                    }
+                    .user-pill {
+                        margin-left: auto;
                     }
                 }
                 @media (max-width: 640px) {
@@ -122,8 +142,14 @@ const Navbar = ({ onRecalculateAll, isRecalculating, currentUser, onLogout, show
                         padding: 0.45rem 0.75rem;
                         gap: 0.4rem;
                     }
+                    .navbar-actions-wrap {
+                        gap: 0.35rem;
+                    }
                     .navbar-btn {
                         padding: 0.42rem 0.52rem;
+                    }
+                    .navbar-btn .btn-text {
+                        display: none;
                     }
                     .user-pill {
                         padding: 0.25rem 0.5rem 0.25rem 0.25rem;
@@ -167,6 +193,28 @@ const Navbar = ({ onRecalculateAll, isRecalculating, currentUser, onLogout, show
                 <div className="navbar-actions-wrap">
                     {currentUser ? (
                         <>
+                            {showBackToDashboard && (
+                                <button
+                                    type="button"
+                                    className="navbar-btn navbar-dashboard-btn"
+                                    onClick={() => {
+                                        setShowSuperAdmin(false);
+                                        navigate('/');
+                                    }}
+                                    title="Back to Dashboard"
+                                    style={{
+                                        background: '#f8fafc',
+                                        color: '#1e293b',
+                                        borderColor: '#cbd5e1',
+                                        fontWeight: 700,
+                                        boxShadow: '0 1px 2px rgba(15,23,42,0.06)'
+                                    }}
+                                >
+                                    <ArrowLeft size={15} />
+                                    <span className="btn-text">Dashboard</span>
+                                </button>
+                            )}
+
                             {/* All Vendors (One Report) Navigation Button */}
                             <button
                                 className={`navbar-btn ${onClientMappingPage && (!location.search || location.search.includes('tab=all-vendors')) ? 'navbar-btn-active' : 'navbar-btn-ghost'}`}
@@ -223,7 +271,7 @@ const Navbar = ({ onRecalculateAll, isRecalculating, currentUser, onLogout, show
                                     title="Super Admin Control Center"
                                 >
                                     <ShieldAlert size={15} />
-                                    <span className="btn-text">{(showSuperAdmin || onGstr7Page) ? 'Back to Dashboard' : 'Super Admin'}</span>
+                                    <span className="btn-text">{showSuperAdmin ? 'Back to Dashboard' : 'Super Admin'}</span>
                                 </button>
                             )}
 
@@ -235,17 +283,6 @@ const Navbar = ({ onRecalculateAll, isRecalculating, currentUser, onLogout, show
                                 >
                                     <FileText size={15} />
                                     <span className="btn-text">{onGstr7Page ? 'Back' : 'GSTR-7'}</span>
-                                </button>
-                            )}
-
-                            {(onGstr7Page || onClientMappingPage || onInvoicePage) && currentUser.role === 'super_admin' && (
-                                <button
-                                    className="navbar-btn navbar-btn-ghost"
-                                    onClick={() => navigate('/')}
-                                    title="Back to Dashboard"
-                                >
-                                    <ArrowLeft size={15} />
-                                    <span className="btn-text">Dashboard</span>
                                 </button>
                             )}
 

@@ -533,6 +533,7 @@ export const exportReportToPdf = async ({
     'Sl. No.',
     'Supplier Name',
     'GSTN',
+    'MSME',
     'Type',
     'Age',
     'GST Status',
@@ -575,6 +576,7 @@ export const exportReportToPdf = async ({
       idx + 1,
       companyDisplay,
       v.gstin,
+      v.msmeText || 'Not Checked',
       v.gstType || 'Partnership',
       v.ageDisplay,
       v.gstStatus || 'Active',
@@ -615,20 +617,21 @@ export const exportReportToPdf = async ({
     columnStyles: {
       0: { cellWidth: 22, halign: 'center' },  // Sl. No.
       1: { 
-        cellWidth: 135,
+        cellWidth: 122,
         cellPadding: { top: 2.2, bottom: 2.2, left: 14, right: 2.2 }
       },                                      // Company Name
-      2: { cellWidth: 78, halign: 'center' },  // GSTN
-      3: { cellWidth: 60, halign: 'center' },  // Type
-      4: { cellWidth: 20, halign: 'center' },  // Age
-      5: { cellWidth: 42, halign: 'center' },  // GST Status
-      6: { cellWidth: 48, halign: 'center' },  // GSTR1
-      7: { cellWidth: 62, halign: 'center' },  // GSTR3B (Delayed)
-      8: { cellWidth: 78, halign: 'center' },  // GSTR7R
-      9: { cellWidth: 50, halign: 'center' },  // Aadhaar Authenticated
-      10: { cellWidth: 78, halign: 'center' }, // Core Activity
-      11: { cellWidth: 60, halign: 'center' }, // Turn over
-      12: { cellWidth: 48, halign: 'center' }  // Score
+      2: { cellWidth: 76, halign: 'center' },  // GSTN
+      3: { cellWidth: 48, halign: 'center' },  // MSME
+      4: { cellWidth: 56, halign: 'center' },  // Type
+      5: { cellWidth: 20, halign: 'center' },  // Age
+      6: { cellWidth: 40, halign: 'center' },  // GST Status
+      7: { cellWidth: 45, halign: 'center' },  // GSTR1
+      8: { cellWidth: 58, halign: 'center' },  // GSTR3B (Delayed)
+      9: { cellWidth: 72, halign: 'center' },  // GSTR7R
+      10: { cellWidth: 48, halign: 'center' }, // Aadhaar Authenticated
+      11: { cellWidth: 72, halign: 'center' }, // Core Activity
+      12: { cellWidth: 56, halign: 'center' }, // Turn over
+      13: { cellWidth: 46, halign: 'center' }  // Score
     },
     didDrawPage: (data) => {
       drawPageHeaderAndFooter(doc, false);
@@ -648,8 +651,8 @@ export const exportReportToPdf = async ({
           doc.circle(cx, cy, 3.0, 'F');
         }
 
-        // Native vector circular dot in Column 6 (GSTR1) positioned right before centered text
-        if (data.column.index === 6) {
+        // Native vector circular dot in Column 7 (GSTR1) positioned right before centered text
+        if (data.column.index === 7) {
           const dotColor = hexToRgb(v.gstr1DotColorHex || '#10b981');
           doc.setFillColor(dotColor.r, dotColor.g, dotColor.b);
           const lines = Array.isArray(data.cell.text) ? data.cell.text : [data.cell.text || ''];
@@ -693,14 +696,20 @@ export const exportReportToPdf = async ({
         return;
       }
 
-      // Column 5: GST Status Active in green
-      if (data.column.index === 5 && (v.gstStatus || '').toLowerCase() === 'active') {
+      // Column 3: MSME Registered in green
+      if (data.column.index === 3 && v.msmeRegistered === true) {
         data.cell.styles.textColor = [22, 163, 74];
         data.cell.styles.fontStyle = 'bold';
       }
 
-      // Column 7: GSTR-3B cell background coloring
-      if (data.column.index === 7) {
+      // Column 6: GST Status Active in green
+      if (data.column.index === 6 && (v.gstStatus || '').toLowerCase() === 'active') {
+        data.cell.styles.textColor = [22, 163, 74];
+        data.cell.styles.fontStyle = 'bold';
+      }
+
+      // Column 8: GSTR-3B cell background coloring
+      if (data.column.index === 8) {
         if (v.gstr3bVal > 2) {
           data.cell.styles.fillColor = [254, 202, 202]; // Soft red
           data.cell.styles.textColor = [153, 27, 27];
@@ -712,25 +721,25 @@ export const exportReportToPdf = async ({
         }
       }
 
-      // Column 8: GSTR-7 N/A soft red badge
-      if (data.column.index === 8 && (v.gstr7Text || '').toLowerCase() === 'n/a') {
+      // Column 9: GSTR-7 N/A soft red badge
+      if (data.column.index === 9 && (v.gstr7Text || '').toLowerCase() === 'n/a') {
         data.cell.styles.textColor = [220, 38, 38];
       }
 
-      // Column 9: Aadhaar No soft red badge
-      if (data.column.index === 9 && (v.aadhaarValidation || '').toLowerCase() === 'no') {
+      // Column 10: Aadhaar No soft red badge
+      if (data.column.index === 10 && (v.aadhaarValidation || '').toLowerCase() === 'no') {
         data.cell.styles.textColor = [220, 38, 38];
         data.cell.styles.fontStyle = 'bold';
       }
 
-      // Column 4: Age < 2 soft blue
-      if (data.column.index === 4 && typeof v.ageDisplay === 'number' && v.ageDisplay < 2) {
+      // Column 5: Age < 2 soft blue
+      if (data.column.index === 5 && typeof v.ageDisplay === 'number' && v.ageDisplay < 2) {
         data.cell.styles.fillColor = [219, 234, 254];
         data.cell.styles.textColor = [30, 64, 175];
       }
 
-      // Column 11: Low turnover under 3 Cr soft yellow
-      if (data.column.index === 11 && v.isLowTurnover) {
+      // Column 12: Low turnover under 3 Cr soft yellow
+      if (data.column.index === 12 && v.isLowTurnover) {
         data.cell.styles.fillColor = [254, 243, 199];
         data.cell.styles.textColor = [146, 64, 14];
       }
@@ -1245,6 +1254,7 @@ export const exportReportToDocx = async ({
     'Sl. No.',
     'Supplier Name',
     'GSTN',
+    'MSME',
     'Type',
     'Age',
     'GST Status',
@@ -1353,6 +1363,12 @@ export const exportReportToDocx = async ({
           margins: cellMargins,
           shading: rowBg ? { fill: rowBg, type: ShadingType.CLEAR } : undefined,
           children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: v.gstin, size: 16, font: 'Courier New', color: rowTextColor })] })]
+        }),
+        new TableCell({
+          verticalAlign: VerticalAlign.CENTER,
+          margins: cellMargins,
+          shading: rowBg ? { fill: rowBg, type: ShadingType.CLEAR } : undefined,
+          children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: v.msmeText || 'Not Checked', bold: v.msmeRegistered === true, size: 16, color: (v.msmeRegistered === true && !v.isEntireRowRed) ? '15803D' : rowTextColor })] })]
         }),
         new TableCell({
           verticalAlign: VerticalAlign.CENTER,
