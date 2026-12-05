@@ -79,3 +79,14 @@ export function getGstr7Display(gst) {
         status: { text: statusText, ...statusColors },
     };
 }
+
+/**
+ * Returns the vendor's GSTR-7 Registration Number (GSTD) when available,
+ * or 'Registered' if applicable without a number yet; empty string otherwise.
+ */
+export function getGstr7RegNumberText(gst) {
+    const gstdNo = (gst?.gstdNo || '').trim().toUpperCase();
+    if (gstdNo) return gstdNo;
+    if (gst?.tdsApplicable === true) return 'Registered';
+    return '';
+}

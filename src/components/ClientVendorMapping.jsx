@@ -11,7 +11,7 @@ import {
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import { apiClient } from '../api/apiClient';
-import { getGstr7Display } from '../utils/gstr7Display';
+import { getGstr7Display, getGstr7RegNumberText } from '../utils/gstr7Display';
 import {
   getDefaultTemplate,
   exportReportToPdf,
@@ -510,7 +510,7 @@ export default function ClientVendorMapping({ currentUser }) {
       },
       gstr7: {
         label: 'GSTR-7 Status',
-        prompt: `Refresh GSTR-7 status via PAN-to-GST & GSTR-7 lookup for ${targets.length} displayed vendor(s)?`
+        prompt: `Refresh GSTR-7 status for ${targets.length} displayed vendor(s)? (Vendors with an existing GSTR-7 number will fetch latest filings directly and skip PAN-to-GST lookup.)`
       }
     }[mode];
 
@@ -2281,6 +2281,21 @@ export default function ClientVendorMapping({ currentUser }) {
         }
 
         const msmeInfo = getMsmeRegistrationDisplay(v);
+        const gstr7RegNo = getGstr7RegNumberText(v);
+        const gstr7StatusText = gstr7Info?.status?.text || 'N/A';
+
+        const gstr7RichText = gstr7RegNo
+          ? [
+              {
+                text: gstr7RegNo,
+                font: { name: 'Arial', size: 8.5, bold: true, color: { argb: isEntireRowRed ? 'FFFFFFFF' : 'FF0369A1' } }
+              },
+              {
+                text: `\n${gstr7StatusText}`,
+                font: { name: 'Arial', size: 9, bold: isEntireRowRed, color: { argb: isEntireRowRed ? 'FFFFFFFF' : 'FF1E293B' } }
+              }
+            ]
+          : null;
 
         const rowValues = [
           idx + 1,
@@ -2293,7 +2308,7 @@ export default function ClientVendorMapping({ currentUser }) {
           v.gstStatus || 'Active',
           '', // Populated with richText below
           '', // Populated with richText below
-          gstr7Info?.status?.text || 'N/A',
+          gstr7RegNo ? '' : gstr7StatusText,
           v.aadhaarValidation || 'N/A',
           v.coreActivity || 'Manufacturer',
           v.aggregateTurnover || 'N/A',
@@ -2301,11 +2316,11 @@ export default function ClientVendorMapping({ currentUser }) {
         ];
 
         const row = worksheet.addRow(rowValues);
-        row.height = (gstr1Months || gstr3bMonths) ? 32 : 22;
+        row.height = (gstr1Months || gstr3bMonths || gstr7RegNo) ? 32 : 22;
 
         // Apply Base Borders & Fonts to all cells in this row
         const centerCols = [1, 4 + offset, 6 + offset, 7 + offset, 11 + offset, 14 + offset];
-        const centerDelayCols = [8 + offset, 9 + offset];
+        const centerDelayCols = [8 + offset, 9 + offset, 10 + offset];
         if (isAllVendorsExport) centerCols.push(2); // Center Client column
 
         row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
@@ -2378,6 +2393,9 @@ export default function ClientVendorMapping({ currentUser }) {
         row.getCell(isAllVendorsExport ? 3 : 2).value = { richText: companyRichText };
         row.getCell(8 + offset).value = { richText: gstr1RichText };
         row.getCell(9 + offset).value = { richText: gstr3bRichText };
+        if (gstr7RichText) {
+          row.getCell(10 + offset).value = { richText: gstr7RichText };
+        }
       });
 
       // Write to buffer and trigger browser download
@@ -2486,6 +2504,7 @@ export default function ClientVendorMapping({ currentUser }) {
         gstr1Months,
         gstr3bVal,
         gstr3bMonths,
+        gstr7RegNo: getGstr7RegNumberText(v),
         gstr7Text: gstr7Info?.status?.text || 'N/A',
         aadhaarValidation: v.aadhaarValidation || 'N/A',
         coreActivity: v.coreActivity || 'Manufacturer',
@@ -2643,6 +2662,7 @@ export default function ClientVendorMapping({ currentUser }) {
         const displayName = getVendorDisplayName(v).toLowerCase();
         return displayName.includes(q) ||
           (v.vendorGstin && v.vendorGstin.toLowerCase().includes(q)) ||
+          (v.gstdNo && v.gstdNo.toLowerCase().includes(q)) ||
           (v.clientName && v.clientName.toLowerCase().includes(q)) ||
           (v.tradeName && v.tradeName.toLowerCase().includes(q)) ||
           (v.legalName && v.legalName.toLowerCase().includes(q)) ||
@@ -3811,6 +3831,7 @@ export default function ClientVendorMapping({ currentUser }) {
 
         .row-critical-risk .company-name-text,
         .row-critical-risk .gstn-cell span,
+        .row-critical-risk .gstr7-reg-number,
         .row-critical-risk .compliance-months-display,
         .row-critical-risk .copy-btn {
           color: #ffffff !important;
@@ -4496,7 +4517,30 @@ export default function ClientVendorMapping({ currentUser }) {
           gap: 2px;
         }
 
-        /* GSTR7 Badge */
+        /* GSTR7 Cell & Badge */
+        .gstr7-cell {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 0.25rem;
+        }
+
+        .gstr7-reg-row {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.25rem;
+        }
+
+        .gstr7-reg-number {
+          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+          font-size: 0.74rem;
+          font-weight: 700;
+          color: #0369a1;
+          letter-spacing: 0.01em;
+          white-space: nowrap;
+        }
+
         .gstr7-badge {
           display: inline-block;
           padding: 0.2rem 0.55rem;
@@ -6036,21 +6080,52 @@ export default function ClientVendorMapping({ currentUser }) {
                         className={!isEntireRowRed && isTrader && isGstr7NA ? 'cell-bg-red' : ''}
                         style={{ textAlign: 'center' }}
                       >
-                        <span
-                          className="gstr7-badge"
-                          style={isEntireRowRed ? {
-                            backgroundColor: '#ffffff',
-                            color: '#dc2626',
-                            border: '1px solid #fca5a5',
-                            fontWeight: 800
-                          } : {
-                            background: (!isEntireRowRed && isTrader && isGstr7NA) ? '#ef4444' : gstr7Info.status.bg,
-                            color: (!isEntireRowRed && isTrader && isGstr7NA) ? '#ffffff' : gstr7Info.status.color,
-                            border: (!isEntireRowRed && isTrader && isGstr7NA) ? '1px solid #b91c1c' : `1px solid ${gstr7Info.status.border}`
-                          }}
-                        >
-                          {gstr7Info.status.text}
-                        </span>
+                        {(() => {
+                          const gstr7RegNo = getGstr7RegNumberText(vendor);
+                          const hasGstdCode = Boolean((vendor.gstdNo || '').trim());
+                          const isCellDarkRed = !isEntireRowRed && isTrader && isGstr7NA;
+                          return (
+                            <div className="gstr7-cell">
+                              {gstr7RegNo && (
+                                <div className="gstr7-reg-row">
+                                  <span
+                                    className="gstr7-reg-number"
+                                    style={isCellDarkRed ? { color: '#ffffff' } : undefined}
+                                    title="GSTR-7 Registration Number"
+                                  >
+                                    {gstr7RegNo}
+                                  </span>
+                                  {hasGstdCode && (
+                                    <button
+                                      type="button"
+                                      className="copy-btn"
+                                      onClick={(e) => handleCopyGstin(gstr7RegNo, e)}
+                                      title="Copy GSTR-7 Registration Number"
+                                      style={isCellDarkRed ? { color: '#ffffff' } : undefined}
+                                    >
+                                      {copiedGstin === gstr7RegNo ? <Check size={12} color={isEntireRowRed || isCellDarkRed ? '#ffffff' : '#16a34a'} /> : <Copy size={12} />}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                              <span
+                                className="gstr7-badge"
+                                style={isEntireRowRed ? {
+                                  backgroundColor: '#ffffff',
+                                  color: '#dc2626',
+                                  border: '1px solid #fca5a5',
+                                  fontWeight: 800
+                                } : {
+                                  background: isCellDarkRed ? '#ef4444' : gstr7Info.status.bg,
+                                  color: isCellDarkRed ? '#ffffff' : gstr7Info.status.color,
+                                  border: isCellDarkRed ? '1px solid #b91c1c' : `1px solid ${gstr7Info.status.border}`
+                                }}
+                              >
+                                {gstr7Info.status.text}
+                              </span>
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       {/* Aadhaar Authenticated */}

@@ -572,6 +572,11 @@ export const exportReportToPdf = async ({
     let gstr3bDisplay = (v.isGstr3bMissing || v.gstr3bVal === null || v.gstr3bVal === undefined || v.gstr3bVal === 'N/A') ? 'N/A' : `${v.gstr3bVal}`;
     if (!v.isGstr3bMissing && v.gstr3bVal !== 'N/A' && v.gstr3bMonths) gstr3bDisplay += `\n${v.gstr3bMonths}`;
 
+    // GSTR7R cell: display GSTR-7 Registration Number just above status/remarks when present
+    const gstr7Display = v.gstr7RegNo
+      ? `${v.gstr7RegNo}\n${v.gstr7Text || 'N/A'}`
+      : (v.gstr7Text || 'N/A');
+
     return [
       idx + 1,
       companyDisplay,
@@ -582,7 +587,7 @@ export const exportReportToPdf = async ({
       v.gstStatus || 'Active',
       gstr1Display,
       gstr3bDisplay,
-      v.gstr7Text || 'N/A',
+      gstr7Display,
       v.aadhaarValidation || 'N/A',
       v.coreActivity || 'Manufacturer',
       v.aggregateTurnover || 'N/A',
@@ -627,9 +632,9 @@ export const exportReportToPdf = async ({
       6: { cellWidth: 40, halign: 'center' },  // GST Status
       7: { cellWidth: 45, halign: 'center' },  // GSTR1
       8: { cellWidth: 58, halign: 'center' },  // GSTR3B (Delayed)
-      9: { cellWidth: 72, halign: 'center' },  // GSTR7R
+      9: { cellWidth: 76, halign: 'center' },  // GSTR7R
       10: { cellWidth: 48, halign: 'center' }, // Aadhaar Authenticated
-      11: { cellWidth: 72, halign: 'center' }, // Core Activity
+      11: { cellWidth: 68, halign: 'center' }, // Core Activity
       12: { cellWidth: 56, halign: 'center' }, // Turn over
       13: { cellWidth: 46, halign: 'center' }  // Score
     },
@@ -722,7 +727,7 @@ export const exportReportToPdf = async ({
       }
 
       // Column 9: GSTR-7 N/A soft red badge
-      if (data.column.index === 9 && (v.gstr7Text || '').toLowerCase() === 'n/a') {
+      if (data.column.index === 9 && !v.gstr7RegNo && (v.gstr7Text || '').toLowerCase() === 'n/a') {
         data.cell.styles.textColor = [220, 38, 38];
       }
 
@@ -1342,6 +1347,16 @@ export const exportReportToDocx = async ({
       ...(v.gstr3bMonths ? [new TextRun({ text: v.gstr3bMonths, break: 1, bold: true, color: isRowRed ? 'FFFFFF' : 'DC2626', size: 15 })] : [])
     ];
 
+    // GSTR7R Cell formatted (GSTR-7 Registration Number just above status/remarks)
+    const gstr7Children = v.gstr7RegNo
+      ? [
+          new TextRun({ text: v.gstr7RegNo, bold: true, font: 'Courier New', size: 15, color: isRowRed ? 'FFFFFF' : '0369A1' }),
+          new TextRun({ text: v.gstr7Text || 'N/A', break: 1, size: 16, color: (v.gstr7Text === 'N/A' && !isRowRed) ? 'DC2626' : rowTextColor })
+        ]
+      : [
+          new TextRun({ text: v.gstr7Text || 'N/A', size: 17, color: (v.gstr7Text === 'N/A' && !isRowRed) ? 'DC2626' : rowTextColor })
+        ];
+
     const cellMargins = { top: 90, bottom: 90, left: 60, right: 60 };
 
     return new TableRow({
@@ -1404,7 +1419,7 @@ export const exportReportToDocx = async ({
           verticalAlign: VerticalAlign.CENTER,
           margins: cellMargins,
           shading: rowBg ? { fill: rowBg, type: ShadingType.CLEAR } : undefined,
-          children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: v.gstr7Text || 'N/A', size: 17, color: (v.gstr7Text === 'N/A' && !v.isEntireRowRed) ? 'DC2626' : rowTextColor })] })]
+          children: [new Paragraph({ alignment: AlignmentType.CENTER, children: gstr7Children })]
         }),
         new TableCell({
           verticalAlign: VerticalAlign.CENTER,

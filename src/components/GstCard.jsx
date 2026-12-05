@@ -1013,7 +1013,9 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                                 <button
                                     onClick={handleRefreshGstr7}
                                     disabled={gstr7SyncLoading}
-                                    title="Manually fetch GSTR-7 TDS GSTIN (bv012) & status (bv010) from RPACPC API"
+                                    title={hasGstd
+                                        ? 'Directly fetch latest GSTR-7 filing updates via GSTN API (skips PAN-to-GST lookup)'
+                                        : 'Manually fetch GSTR-7 TDS GSTIN (bv012) & status (bv010) from RPACPC API'}
                                     style={{
                                         display: 'inline-flex',
                                         alignItems: 'center',
