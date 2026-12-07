@@ -126,3 +126,37 @@ export function resolveReturnHistory({
 
     return { statuses, mismatchNote, hasMissingMonths };
 }
+
+export function extractDelayedPeriodKeys(delayedMonthsStr, delayCount, months = getRolling12Months()) {
+    const keys = new Set();
+    const numericCount = (delayCount === null || delayCount === undefined || delayCount === '')
+        ? null
+        : Number(delayCount);
+    if (numericCount === 0 || !delayedMonthsStr || typeof delayedMonthsStr !== 'string') {
+        return keys;
+    }
+    for (const m of months) {
+        if (checkMonthMatch(delayedMonthsStr, m)) {
+            keys.add(m.periodKey);
+        }
+    }
+    return keys;
+}
+
+export function toggleDelayedPeriodKey(selectedKeys, periodKey) {
+    const next = new Set(selectedKeys);
+    if (next.has(periodKey)) {
+        next.delete(periodKey);
+    } else {
+        next.add(periodKey);
+    }
+    return next;
+}
+
+export function serializeDelayedPeriodKeys(selectedKeys, months = getRolling12Months()) {
+    const matched = months.filter(m => selectedKeys && selectedKeys.has(m.periodKey));
+    return {
+        count: matched.length,
+        delayedMonths: matched.map(m => m.fullLabel).join(', ')
+    };
+}

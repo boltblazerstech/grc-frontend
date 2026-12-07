@@ -1,6 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { X, Save, Edit2, AlertCircle, ChevronDown, ChevronUp, Trash2, RefreshCw, Copy, Check } from 'lucide-react';
 import { apiClient } from '../api/apiClient';
+import {
+    getRolling12Months,
+    extractDelayedPeriodKeys,
+    toggleDelayedPeriodKey,
+    serializeDelayedPeriodKeys
+} from '../utils/filingHistory';
+import { syncDelayedMonthsStore } from '../utils/directApiUpdateHelper';
 
 const getScoreColor = (score, thresholds) => {
     if (score === null || score === undefined) return '';
@@ -50,6 +57,7 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
 
     const isAdmin = currentUser?.role === 'super_admin';
     const canEdit = !!currentUser && !isReadOnly;
+    const rolling12Months = useMemo(() => getRolling12Months(), []);
 
     const [copiedPan, setCopiedPan] = useState(false);
 
@@ -92,7 +100,41 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
 
     const handleInputChange = (e) => {
         const { name, value } = e.target;
-        setFormData(prev => ({ ...prev, [name]: value }));
+        setFormData(prev => {
+            const next = { ...prev, [name]: value };
+            if (name === 'delayCountGstr1' && Number(value) === 0) {
+                next.delayedMonthsGstr1 = '';
+            }
+            if (name === 'delayCountGstr3b' && Number(value) === 0) {
+                next.delayedMonthsGstr3b = '';
+            }
+            return next;
+        });
+    };
+
+    const handleToggleDelayedMonth = (field, periodKey) => {
+        const monthsField = field === 'gstr1' ? 'delayedMonthsGstr1' : 'delayedMonthsGstr3b';
+        const countField = field === 'gstr1' ? 'delayCountGstr1' : 'delayCountGstr3b';
+        setFormData(prev => {
+            const currentKeys = extractDelayedPeriodKeys(prev[monthsField], prev[countField], rolling12Months);
+            const nextKeys = toggleDelayedPeriodKey(currentKeys, periodKey);
+            const serialized = serializeDelayedPeriodKeys(nextKeys, rolling12Months);
+            return {
+                ...prev,
+                [countField]: serialized.count,
+                [monthsField]: serialized.delayedMonths
+            };
+        });
+    };
+
+    const handleClearDelayedMonths = (field) => {
+        const monthsField = field === 'gstr1' ? 'delayedMonthsGstr1' : 'delayedMonthsGstr3b';
+        const countField = field === 'gstr1' ? 'delayCountGstr1' : 'delayCountGstr3b';
+        setFormData(prev => ({
+            ...prev,
+            [countField]: 0,
+            [monthsField]: ''
+        }));
     };
 
     const validateForm = () => {
@@ -113,6 +155,8 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
         setLoading(true);
         setError('');
         try {
+            const d1 = parseInt(formData.delayCountGstr1, 10);
+            const d3b = parseInt(formData.delayCountGstr3b, 10);
             const payload = {
                 tradeName: formData.tradeName || null,
                 legalName: formData.legalName || null,
@@ -121,8 +165,10 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
                 gstType: formData.gstType,
                 registrationDate: formData.registrationDate,
                 aggregateTurnover: formData.aggregateTurnover,
-                delayCountGstr1: parseInt(formData.delayCountGstr1, 10),
-                delayCountGstr3b: parseInt(formData.delayCountGstr3b, 10),
+                delayCountGstr1: d1,
+                delayedMonthsGstr1: d1 === 0 ? '' : (formData.delayedMonthsGstr1 ?? null),
+                delayCountGstr3b: d3b,
+                delayedMonthsGstr3b: d3b === 0 ? '' : (formData.delayedMonthsGstr3b ?? null),
                 updatedBy: currentUser?.name || null,
                 ...(isAdmin && {
                     mobile: formData.mobile || null,
@@ -133,6 +179,13 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
             };
             await apiClient.updateDetails(gst.gstin, payload);
             const updated = await reloadCurrentDetails();
+            syncDelayedMonthsStore(
+                gst.gstin,
+                updated?.delayCountGstr1,
+                updated?.delayedMonthsGstr1,
+                updated?.delayCountGstr3b,
+                updated?.delayedMonthsGstr3b
+            );
             setFormData(updated);
             onUpdate(updated);
             setIsEditing(false);
@@ -341,6 +394,84 @@ const GstDetailsModal = ({ gst, onClose, onUpdate, onDelete, currentUser, thresh
                                         <input type="number" min="0" className="form-control" name="delayCountGstr3b" value={formData.delayCountGstr3b ?? ''} onChange={handleInputChange} />
                                     </div>
                                 </div>
+
+                                {[
+                                    { key: 'gstr1', label: 'GSTR-1 Delayed Months (as per Govt Portal)', monthsField: 'delayedMonthsGstr1', countField: 'delayCountGstr1' },
+                                    { key: 'gstr3b', label: 'GSTR-3B Delayed Months (as per Govt Portal)', monthsField: 'delayedMonthsGstr3b', countField: 'delayCountGstr3b' }
+                                ].map((section) => {
+                                    const selectedKeys = extractDelayedPeriodKeys(formData[section.monthsField], formData[section.countField], rolling12Months);
+                                    return (
+                                        <div
+                                            key={section.key}
+                                            style={{
+                                                border: '1px solid #e2e8f0',
+                                                borderRadius: '8px',
+                                                padding: '0.65rem 0.75rem',
+                                                background: '#f8fafc'
+                                            }}
+                                        >
+                                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
+                                                <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a' }}>
+                                                    {section.label}
+                                                </span>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                                    <span style={{ fontSize: '0.72rem', fontWeight: 700, color: (selectedKeys.size > 0 || Number(formData[section.countField] || 0) > 0) ? '#b45309' : '#15803d' }}>
+                                                        {selectedKeys.size === 0 && Number(formData[section.countField] || 0) > 0
+                                                            ? `${formData[section.countField]} delayed (months unsynced)`
+                                                            : `${selectedKeys.size} delayed`}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleClearDelayedMonths(section.key)}
+                                                        style={{
+                                                            fontSize: '0.7rem',
+                                                            fontWeight: 600,
+                                                            padding: '0.15rem 0.45rem',
+                                                            borderRadius: '5px',
+                                                            border: '1px solid #cbd5e1',
+                                                            background: '#ffffff',
+                                                            color: '#475569',
+                                                            cursor: 'pointer'
+                                                        }}
+                                                    >
+                                                        Mark all on time
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(76px, 1fr))', gap: '0.35rem' }}>
+                                                {rolling12Months.map((m) => {
+                                                    const isDelayed = selectedKeys.has(m.periodKey);
+                                                    return (
+                                                        <button
+                                                            key={m.periodKey}
+                                                            type="button"
+                                                            onClick={() => handleToggleDelayedMonth(section.key, m.periodKey)}
+                                                            style={{
+                                                                padding: '0.32rem 0.4rem',
+                                                                borderRadius: '6px',
+                                                                fontSize: '0.72rem',
+                                                                fontWeight: 700,
+                                                                cursor: 'pointer',
+                                                                border: isDelayed ? '1.5px solid #f59e0b' : '1px solid #cbd5e1',
+                                                                background: isDelayed ? '#fffbeb' : '#ffffff',
+                                                                color: isDelayed ? '#b45309' : '#334155',
+                                                                display: 'flex',
+                                                                alignItems: 'center',
+                                                                justifyContent: 'space-between',
+                                                                gap: '0.2rem'
+                                                            }}
+                                                            title={isDelayed ? 'Delayed — click to mark on time' : 'Filed on time — click to mark delayed'}
+                                                        >
+                                                            <span>{m.label}</span>
+                                                            <span>{isDelayed ? '●' : '✓'}</span>
+                                                        </button>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+
                                 <div className="input-group">
                                     <label>Trade Name</label>
                                     <input className="form-control" name="tradeName" value={formData.tradeName || ''} onChange={handleInputChange} />

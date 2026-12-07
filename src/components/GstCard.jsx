@@ -21,10 +21,20 @@ import {
     ExternalLink,
     Clock,
     HelpCircle,
-    Minus
+    Minus,
+    Edit2,
+    Save,
+    X
 } from 'lucide-react';
 import { getGstr7Display } from '../utils/gstr7Display';
-import { getRolling12Months, resolveReturnHistory } from '../utils/filingHistory';
+import {
+    getRolling12Months,
+    resolveReturnHistory,
+    extractDelayedPeriodKeys,
+    toggleDelayedPeriodKey,
+    serializeDelayedPeriodKeys
+} from '../utils/filingHistory';
+import { syncDelayedMonthsStore } from '../utils/directApiUpdateHelper';
 import { apiClient } from '../api/apiClient';
 
 const calculateAge = (dateString) => {
@@ -250,12 +260,13 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
     const [copiedGstr7, setCopiedGstr7] = useState(false);
     const [copiedUdyam, setCopiedUdyam] = useState(false);
 
+    const [gstOverride, setGstOverride] = useState(null);
     const [gstr7Override, setGstr7Override] = useState(null);
     const [gstr7SyncLoading, setGstr7SyncLoading] = useState(false);
     const [gstr7SyncMsg, setGstr7SyncMsg] = useState(null);
     const gst = useMemo(
-        () => (gstr7Override ? { ...gstProp, ...gstr7Override } : gstProp),
-        [gstProp, gstr7Override]
+        () => ({ ...gstProp, ...(gstOverride || {}), ...(gstr7Override || {}) }),
+        [gstProp, gstOverride, gstr7Override]
     );
 
     const hasGstd = gst.tdsApplicable === true && !!gst.gstdNo;
@@ -267,6 +278,14 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
     const [gstr7Loading, setGstr7Loading] = useState(false);
     const [gstr7Error, setGstr7Error] = useState(false);
 
+    const [isEditingFilings, setIsEditingFilings] = useState(false);
+    const [draftGstr1Keys, setDraftGstr1Keys] = useState(() => new Set());
+    const [draftGstr3bKeys, setDraftGstr3bKeys] = useState(() => new Set());
+    const [gstr1Touched, setGstr1Touched] = useState(false);
+    const [gstr3bTouched, setGstr3bTouched] = useState(false);
+    const [portalSaving, setPortalSaving] = useState(false);
+    const [portalMsg, setPortalMsg] = useState(null);
+
     const [msmeOverride, setMsmeOverride] = useState(null);
     const [msmeLoading, setMsmeLoading] = useState(false);
     const [msmeActionMsg, setMsmeActionMsg] = useState(null);
@@ -274,10 +293,13 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
     useEffect(() => {
         setMsmeOverride(null);
         setMsmeActionMsg(null);
+        setGstOverride(null);
         setGstr7Override(null);
         setGstr7SyncMsg(null);
         setGstr7History(null);
         setGstr7Error(false);
+        setIsEditingFilings(false);
+        setPortalMsg(null);
     }, [gstProp.gstin]);
 
     const rolling12Months = useMemo(() => getRolling12Months(), []);
@@ -390,6 +412,96 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
     const savedUser = localStorage.getItem('grc_user');
     const currentUser = savedUser ? JSON.parse(savedUser) : null;
     const isSuperAdmin = currentUser && currentUser.role === 'super_admin';
+    const canEditFilings = Boolean(currentUser) && !isStandalone;
+
+    const handleStartGovtPortalEdit = (e, preferredTab = null) => {
+        if (e) e.stopPropagation();
+        if (!canEditFilings) return;
+        setDraftGstr1Keys(extractDelayedPeriodKeys(gst.delayedMonthsGstr1, gst.delayCountGstr1, rolling12Months));
+        setDraftGstr3bKeys(extractDelayedPeriodKeys(gst.delayedMonthsGstr3b, gst.delayCountGstr3b, rolling12Months));
+        setGstr1Touched(false);
+        setGstr3bTouched(false);
+        setPortalMsg(null);
+        if (preferredTab) {
+            setActiveHistoryTab(preferredTab);
+        } else if (activeHistoryTab === 'GSTR-7') {
+            setActiveHistoryTab('GSTR-3B');
+        }
+        setShowHistory(true);
+        setIsEditingFilings(true);
+    };
+
+    const handleCancelGovtPortalEdit = (e) => {
+        if (e) e.stopPropagation();
+        setIsEditingFilings(false);
+        setGstr1Touched(false);
+        setGstr3bTouched(false);
+        setPortalMsg(null);
+    };
+
+    const handleToggleDraftMonth = (periodKey) => {
+        if (!isEditingFilings) return;
+        if (activeHistoryTab === 'GSTR-1') {
+            setGstr1Touched(true);
+            setDraftGstr1Keys((prev) => toggleDelayedPeriodKey(prev, periodKey));
+        } else if (activeHistoryTab === 'GSTR-3B') {
+            setGstr3bTouched(true);
+            setDraftGstr3bKeys((prev) => toggleDelayedPeriodKey(prev, periodKey));
+        }
+    };
+
+    const handleMarkAllOnTime = (e) => {
+        if (e) e.stopPropagation();
+        if (activeHistoryTab === 'GSTR-1') {
+            setGstr1Touched(true);
+            setDraftGstr1Keys(new Set());
+        } else if (activeHistoryTab === 'GSTR-3B') {
+            setGstr3bTouched(true);
+            setDraftGstr3bKeys(new Set());
+        }
+    };
+
+    const handleSaveGovtPortalEdit = async (e) => {
+        if (e) e.stopPropagation();
+        if (portalSaving || !gst.gstin) return;
+        setPortalSaving(true);
+        setPortalMsg(null);
+        const g1 = serializeDelayedPeriodKeys(draftGstr1Keys, rolling12Months);
+        const g3b = serializeDelayedPeriodKeys(draftGstr3bKeys, rolling12Months);
+        const payload = {
+            delayCountGstr1: gstr1Touched ? g1.count : (gst.delayCountGstr1 ?? 0),
+            delayedMonthsGstr1: gstr1Touched ? g1.delayedMonths : (gst.delayedMonthsGstr1 ?? null),
+            delayCountGstr3b: gstr3bTouched ? g3b.count : (gst.delayCountGstr3b ?? 0),
+            delayedMonthsGstr3b: gstr3bTouched ? g3b.delayedMonths : (gst.delayedMonthsGstr3b ?? null),
+            updatedBy: currentUser?.name || null
+        };
+        try {
+            const updated = await apiClient.updateDetails(gst.gstin, payload);
+            syncDelayedMonthsStore(
+                gst.gstin,
+                updated?.delayCountGstr1 ?? payload.delayCountGstr1,
+                updated?.delayedMonthsGstr1 ?? payload.delayedMonthsGstr1,
+                updated?.delayCountGstr3b ?? payload.delayCountGstr3b,
+                updated?.delayedMonthsGstr3b ?? payload.delayedMonthsGstr3b
+            );
+            setGstOverride(updated);
+            setIsEditingFilings(false);
+            setGstr1Touched(false);
+            setGstr3bTouched(false);
+            setPortalMsg({
+                type: 'success',
+                text: 'Updated GSTR-1 & GSTR-3B as per Govt Portal and recalculated GRC score.'
+            });
+            if (onUpdate) onUpdate(updated);
+        } catch (err) {
+            setPortalMsg({
+                type: 'error',
+                text: err?.message || 'Failed to update GSTR-1 & GSTR-3B details'
+            });
+        } finally {
+            setPortalSaving(false);
+        }
+    };
 
     const panValue = gst.panNumber || (gst.gstin ? gst.gstin.substring(2, 12) : 'N/A');
     const scoreInfo = getScoreInfo(gst.grcScore, thresholds);
@@ -583,12 +695,37 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
         });
     }, [gstr7History]);
 
-    const activeMonthCols =
-        activeHistoryTab === 'GSTR-1'
-            ? gstr1Resolved.statuses
-            : activeHistoryTab === 'GSTR-3B'
-            ? gstr3bResolved.statuses
-            : gstr7MonthStatuses;
+    const activeMonthCols = useMemo(() => {
+        if (isEditingFilings && (activeHistoryTab === 'GSTR-1' || activeHistoryTab === 'GSTR-3B')) {
+            const isUnsyncedUntouched = activeHistoryTab === 'GSTR-1'
+                ? (!gstr1Touched && gstr1Resolved.hasMissingMonths)
+                : (!gstr3bTouched && gstr3bResolved.hasMissingMonths);
+            const draftKeys = activeHistoryTab === 'GSTR-1' ? draftGstr1Keys : draftGstr3bKeys;
+            return rolling12Months.map((m) => ({
+                label: m.name,
+                year: String(m.year),
+                fullLabel: m.fullLabel,
+                periodKey: m.periodKey,
+                status: isUnsyncedUntouched ? 'unknown' : (draftKeys.has(m.periodKey) ? 'delayed' : 'on_time')
+            }));
+        }
+        if (activeHistoryTab === 'GSTR-1') return gstr1Resolved.statuses;
+        if (activeHistoryTab === 'GSTR-3B') return gstr3bResolved.statuses;
+        return gstr7MonthStatuses;
+    }, [
+        isEditingFilings,
+        activeHistoryTab,
+        gstr1Touched,
+        gstr3bTouched,
+        gstr1Resolved.hasMissingMonths,
+        gstr3bResolved.hasMissingMonths,
+        draftGstr1Keys,
+        draftGstr3bKeys,
+        rolling12Months,
+        gstr1Resolved.statuses,
+        gstr3bResolved.statuses,
+        gstr7MonthStatuses
+    ]);
 
     const gstr7MismatchNote = useMemo(() => {
         if (!hasGstd || !gstr7History) return null;
@@ -950,9 +1087,34 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                         background: gstComplianceBg
                     }}
                 >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '0.5rem', paddingBottom: '0.45rem', borderBottom: '1px solid rgba(22, 163, 74, 0.16)' }}>
-                        <ShieldCheck size={14} color="#15803d" />
-                        <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#15803d', letterSpacing: '0.4px' }}>GST COMPLIANCE</span>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.45rem', marginBottom: '0.5rem', paddingBottom: '0.45rem', borderBottom: '1px solid rgba(22, 163, 74, 0.16)' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                            <ShieldCheck size={14} color="#15803d" />
+                            <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#15803d', letterSpacing: '0.4px' }}>GST COMPLIANCE</span>
+                        </div>
+                        {canEditFilings && !isGstCancelled && (
+                            <button
+                                type="button"
+                                onClick={(e) => handleStartGovtPortalEdit(e, activeHistoryTab === 'GSTR-1' ? 'GSTR-1' : 'GSTR-3B')}
+                                title="Update GSTR-1 & GSTR-3B month-by-month as per Govt GST Portal"
+                                style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '0.26rem',
+                                    padding: '0.14rem 0.5rem',
+                                    borderRadius: '6px',
+                                    border: '1px solid #86efac',
+                                    background: '#ffffff',
+                                    color: '#15803d',
+                                    fontSize: '0.66rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer'
+                                }}
+                            >
+                                <Edit2 size={10} />
+                                Edit Portal
+                            </button>
+                        )}
                     </div>
 
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem 0', borderBottom: '1px solid rgba(22, 163, 74, 0.14)' }}>
@@ -1177,7 +1339,32 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                             <span style={{ fontWeight: 500, color: '#64748b', fontSize: '0.8rem' }}>(last 12 months)</span>
                         </div>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                            {canEditFilings && !isGstCancelled && activeHistoryTab !== 'GSTR-7' && !isEditingFilings && (
+                                <button
+                                    type="button"
+                                    onClick={(e) => handleStartGovtPortalEdit(e, activeHistoryTab)}
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.3rem',
+                                        padding: '0.32rem 0.7rem',
+                                        borderRadius: '7px',
+                                        fontSize: '0.73rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                        fontFamily: 'inherit',
+                                        border: '1px solid #86efac',
+                                        background: '#f0fdf4',
+                                        color: '#15803d',
+                                        marginRight: '0.2rem'
+                                    }}
+                                    title="Select exact delayed / on-time months as per Govt GST Portal"
+                                >
+                                    <Edit2 size={12} />
+                                    Update as per Govt Portal
+                                </button>
+                            )}
                             {['GSTR-1', 'GSTR-3B', 'GSTR-7'].map((tab) => {
                                 const isActive = activeHistoryTab === tab;
                                 return (
@@ -1201,7 +1388,7 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                                 );
                             })}
                             <button
-                                onClick={(e) => { e.stopPropagation(); setShowHistory(false); }}
+                                onClick={(e) => { e.stopPropagation(); setShowHistory(false); setIsEditingFilings(false); }}
                                 title="Collapse filing history"
                                 style={{
                                     padding: '0.3rem',
@@ -1217,6 +1404,112 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                             </button>
                         </div>
                     </div>
+
+                    {isEditingFilings && activeHistoryTab !== 'GSTR-7' && (
+                        <div
+                            style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                flexWrap: 'wrap',
+                                gap: '0.6rem',
+                                padding: '0.6rem 0.75rem',
+                                marginBottom: '0.7rem',
+                                borderRadius: '8px',
+                                border: '1px solid #86efac',
+                                background: '#f0fdf4'
+                            }}
+                        >
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem' }}>
+                                <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#14532d' }}>
+                                    Govt Portal Mode — Click any month below to toggle On time (✓) or Delayed (🕒).
+                                </span>
+                                <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#166534' }}>
+                                    Draft Delays: GSTR-1 ({!gstr1Touched && gstr1Resolved.hasMissingMonths ? `${gst.delayCountGstr1 ?? 0} unsynced` : draftGstr1Keys.size}) • GSTR-3B ({!gstr3bTouched && gstr3bResolved.hasMissingMonths ? `${gst.delayCountGstr3b ?? 0} unsynced` : draftGstr3bKeys.size})
+                                </span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                <button
+                                    type="button"
+                                    onClick={handleMarkAllOnTime}
+                                    disabled={portalSaving}
+                                    style={{
+                                        padding: '0.3rem 0.65rem',
+                                        borderRadius: '6px',
+                                        border: '1px solid #cbd5e1',
+                                        background: '#ffffff',
+                                        color: '#334155',
+                                        fontSize: '0.72rem',
+                                        fontWeight: 600,
+                                        cursor: portalSaving ? 'wait' : 'pointer',
+                                        fontFamily: 'inherit'
+                                    }}
+                                >
+                                    Mark all {activeHistoryTab} on time
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleCancelGovtPortalEdit}
+                                    disabled={portalSaving}
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.25rem',
+                                        padding: '0.3rem 0.65rem',
+                                        borderRadius: '6px',
+                                        border: '1px solid #cbd5e1',
+                                        background: '#ffffff',
+                                        color: '#475569',
+                                        fontSize: '0.72rem',
+                                        fontWeight: 600,
+                                        cursor: portalSaving ? 'wait' : 'pointer',
+                                        fontFamily: 'inherit'
+                                    }}
+                                >
+                                    <X size={12} /> Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={handleSaveGovtPortalEdit}
+                                    disabled={portalSaving}
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.3rem',
+                                        padding: '0.32rem 0.75rem',
+                                        borderRadius: '6px',
+                                        border: '1px solid #15803d',
+                                        background: '#16a34a',
+                                        color: '#ffffff',
+                                        fontSize: '0.72rem',
+                                        fontWeight: 700,
+                                        cursor: portalSaving ? 'wait' : 'pointer',
+                                        fontFamily: 'inherit'
+                                    }}
+                                >
+                                    <Save size={12} />
+                                    {portalSaving ? 'Saving...' : 'Save & Recalculate'}
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
+                    {portalMsg && (
+                        <div
+                            style={{
+                                marginBottom: '0.65rem',
+                                padding: '0.45rem 0.7rem',
+                                borderRadius: '7px',
+                                fontSize: '0.74rem',
+                                fontWeight: 600,
+                                border: portalMsg.type === 'success' ? '1px solid #bbf7d0' : '1px solid #fecaca',
+                                background: portalMsg.type === 'success' ? '#f0fdf4' : '#fef2f2',
+                                color: portalMsg.type === 'success' ? '#166534' : '#b91c1c'
+                            }}
+                        >
+                            {portalMsg.text}
+                        </div>
+                    )}
 
                     {activeHistoryTab === 'GSTR-7' && !hasGstd ? (
                         <div style={{ padding: '0.9rem', borderRadius: '8px', border: '1px dashed #cbd5e1', background: '#f8fafc', fontSize: '0.78rem', color: '#64748b', textAlign: 'center' }}>
@@ -1257,8 +1550,33 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                                                 Status
                                             </td>
                                             {activeMonthCols.map((col, idx) => (
-                                                <td key={idx} style={{ padding: '0.6rem 0.4rem', borderRight: idx < activeMonthCols.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
-                                                    {renderStatusSquare(col.status)}
+                                                <td key={col.periodKey || idx} style={{ padding: isEditingFilings && activeHistoryTab !== 'GSTR-7' ? '0.45rem 0.25rem' : '0.6rem 0.4rem', borderRight: idx < activeMonthCols.length - 1 ? '1px solid #f1f5f9' : 'none' }}>
+                                                    {isEditingFilings && activeHistoryTab !== 'GSTR-7' ? (
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                handleToggleDraftMonth(col.periodKey);
+                                                            }}
+                                                            title={`${col.fullLabel}: ${col.status === 'delayed' ? 'Delayed (click to mark On time)' : 'On time (click to mark Delayed)'}`}
+                                                            aria-label={`Toggle ${col.fullLabel} status`}
+                                                            style={{
+                                                                display: 'inline-flex',
+                                                                alignItems: 'center',
+                                                                justifyContent: 'center',
+                                                                padding: '4px 6px',
+                                                                borderRadius: '7px',
+                                                                border: col.status === 'delayed' ? '1.5px dashed #f59e0b' : '1.5px dashed #22c55e',
+                                                                background: col.status === 'delayed' ? '#fef3c7' : '#dcfce7',
+                                                                cursor: 'pointer',
+                                                                transition: 'transform 0.1s ease'
+                                                            }}
+                                                        >
+                                                            {renderStatusSquare(col.status)}
+                                                        </button>
+                                                    ) : (
+                                                        renderStatusSquare(col.status)
+                                                    )}
                                                 </td>
                                             ))}
                                         </tr>
@@ -1299,7 +1617,7 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                                     </span>
                                 )}
                             </div>
-                            {activeMismatchNote && (
+                            {!isEditingFilings && activeMismatchNote && (
                                 <div style={{ marginTop: '0.5rem', fontSize: '0.72rem', color: '#b45309', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '6px', padding: '0.4rem 0.6rem' }}>
                                     {activeMismatchNote}
                                 </div>
