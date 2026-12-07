@@ -322,6 +322,28 @@ export const apiClient = {
         return response.json();
     },
 
+    async directApiUpdateVendor(gstin, updatedBy = null) {
+        _cachedDetails = null;
+        const qs = updatedBy ? `?updatedBy=${encodeURIComponent(updatedBy)}` : '';
+        const response = await fetch(`${API_BASE_URL}/admin/direct-update/${encodeURIComponent(gstin)}${qs}`, {
+            method: 'POST',
+            headers: { 'Role': 'super_admin' }
+        });
+        if (!response.ok) {
+            let errMsg = `Failed direct API update for ${gstin}`;
+            try {
+                const data = await response.json();
+                if (data?.message) errMsg = data.message;
+                else if (data?.error) errMsg = data.error;
+            } catch {
+                const text = await response.text().catch(() => '');
+                if (text) errMsg = text;
+            }
+            throw new Error(errMsg);
+        }
+        return response.json();
+    },
+
     // ── GSTR-7 Management Endpoints ──────────────────────────────────────────
 
     async getPanGstr7Data() {

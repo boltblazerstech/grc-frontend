@@ -6,12 +6,18 @@ import {
   ChevronRight, RefreshCw, CheckSquare, Square, FileSpreadsheet,
   UploadCloud, ChevronDown, ChevronUp, AlertTriangle, Download,
   Copy, CheckCircle2, Loader2, ArrowUpDown, ArrowUp, ArrowDown, Save, Calendar,
-  FileText, Sliders, RotateCcw, Layers
+  FileText, Sliders, RotateCcw, Layers, Zap
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import { apiClient } from '../api/apiClient';
 import { getGstr7Display, getGstr7RegNumberText } from '../utils/gstr7Display';
+import {
+  summarizeDirectUpdatePlan,
+  syncDelayedMonthsStore,
+  mergeDirectUpdateVendorRow,
+  extractDirectUpdateError
+} from '../utils/directApiUpdateHelper';
 import {
   getDefaultTemplate,
   exportReportToPdf,
@@ -283,6 +289,7 @@ export default function ClientVendorMapping({ currentUser }) {
 
   // Bulk API Refresh state (GST / MSME / GSTR-7)
   const [bulkRefresh, setBulkRefresh] = useState({ running: false, mode: null, done: 0, total: 0 });
+  const [directUpdatePreparing, setDirectUpdatePreparing] = useState(false);
   const bulkRefreshCancelRef = useRef(false);
 
   useEffect(() => {
@@ -539,13 +546,7 @@ export default function ClientVendorMapping({ currentUser }) {
         const ageYears = res?.registrationDate
           ? Math.round(((Date.now() - new Date(res.registrationDate).getTime()) / (1000 * 60 * 60 * 24 * 365.25)) * 10) / 10
           : undefined;
-        const nextGstr1Months = res ? ((res.delayCountGstr1 ?? 0) === 0 ? '' : (res.delayedMonthsGstr1 ?? '')) : row.delayedMonthsGstr1;
-        const nextGstr3bMonths = res ? ((res.delayCountGstr3b ?? 0) === 0 ? '' : (res.delayedMonthsGstr3b ?? '')) : row.delayedMonthsGstr3b;
-        try {
-          const stored = JSON.parse(localStorage.getItem('grc_delayed_months_store') || '{}');
-          stored[gstin] = { gstr1Months: nextGstr1Months || '', gstr3bMonths: nextGstr3bMonths || '' };
-          localStorage.setItem('grc_delayed_months_store', JSON.stringify(stored));
-        } catch (e) {}
+        syncDelayedMonthsStore(gstin, res?.delayCountGstr1, res?.delayedMonthsGstr1, res?.delayCountGstr3b, res?.delayedMonthsGstr3b);
         patchVendorRow(gstin, (row) => ({
           ...row,
           tradeName: res?.tradeName || row.tradeName,
@@ -629,6 +630,122 @@ export default function ClientVendorMapping({ currentUser }) {
       showToast(`${modeMeta.label}: ${okCount} updated, ${failCount} failed${lastError ? ` (${lastError})` : ''}`, okCount > 0 ? 'success' : 'error');
     } else {
       showToast(`${modeMeta.label} updated for ${okCount} vendor(s)!`);
+    }
+  };
+
+  const handleDirectApiUpdate = async () => {
+    if (bulkRefresh.running || directUpdatePreparing) return;
+
+    setDirectUpdatePreparing(true);
+    let allSystemVendors = [];
+    try {
+      allSystemVendors = await apiClient.getAllMappedVendors();
+    } catch (err) {
+      showToast(err?.message || 'Failed to load vendors for Direct API Update.', 'error');
+      return;
+    } finally {
+      setDirectUpdatePreparing(false);
+    }
+
+    const plan = summarizeDirectUpdatePlan(Array.isArray(allSystemVendors) ? allSystemVendors : []);
+    if (plan.totalVendors === 0) {
+      showToast('No vendors found in database to update.', 'error');
+      return;
+    }
+    if (plan.dueVendors === 0) {
+      showToast(`All ${plan.totalVendors} vendor(s) are already up to date (GST & GSTR-7 within 1 month, MSME within 12 months).`);
+      return;
+    }
+
+    const confirmPrompt =
+      `Direct API Update across all ${plan.totalVendors} vendor(s):\n` +
+      `• ${plan.dueVendors} vendor(s) need API updates (${plan.skippedUpToDate} up-to-date vendor(s) will be skipped):\n` +
+      `  - GSTN, GSTR-1 & GSTR-3B (> 1 month): ${plan.gstDueCount} vendor(s)\n` +
+      `  - GSTR-7 (> 1 month): ${plan.gstr7DueCount} vendor(s)\n` +
+      `  - MSME Status (> 12 months): ${plan.msmeDueCount} vendor(s)\n\n` +
+      `Proceed with Direct API Update?`;
+
+    if (!window.confirm(confirmPrompt)) return;
+
+    bulkRefreshCancelRef.current = false;
+    setBulkRefresh({ running: true, mode: 'direct', done: 0, total: plan.dueVendors });
+
+    const actor = currentUser?.name || 'Admin';
+    let updatedCount = 0;
+    let skippedCount = 0;
+    let partialCount = 0;
+    let failCount = 0;
+    let gstUpdated = 0;
+    let gstr7Updated = 0;
+    let msmeUpdated = 0;
+    let lastError = '';
+    let idx = 0;
+    const concurrency = 3;
+
+    const worker = async () => {
+      while (!bulkRefreshCancelRef.current) {
+        const curIdx = idx++;
+        if (curIdx >= plan.targets.length) break;
+        const { gstin } = plan.targets[curIdx];
+        try {
+          const res = await apiClient.directApiUpdateVendor(gstin, actor);
+          if (res?.gstStatus === 'updated') gstUpdated += 1;
+          if (res?.gstr7Status === 'updated') gstr7Updated += 1;
+          if (res?.msmeStatus === 'updated') msmeUpdated += 1;
+
+          if (res?.status === 'updated') updatedCount += 1;
+          else if (res?.status === 'up_to_date') skippedCount += 1;
+          else if (res?.status === 'partial_error') {
+            partialCount += 1;
+            lastError = extractDirectUpdateError(res);
+          } else {
+            failCount += 1;
+            lastError = extractDirectUpdateError(res);
+          }
+
+          if (res?.vendor) {
+            syncDelayedMonthsStore(
+              gstin,
+              res.vendor.delayCountGstr1,
+              res.vendor.delayedMonthsGstr1,
+              res.vendor.delayCountGstr3b,
+              res.vendor.delayedMonthsGstr3b
+            );
+            setMappedVendors(prev => prev.map(row => (
+              (row.vendorGstin || '').trim().toUpperCase() === gstin
+                ? mergeDirectUpdateVendorRow(row, res)
+                : row
+            )));
+          }
+        } catch (err) {
+          failCount += 1;
+          lastError = err?.message || 'Unknown error';
+        } finally {
+          setBulkRefresh(prev => ({ ...prev, done: prev.done + 1 }));
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(concurrency, plan.targets.length) }, worker));
+
+    const wasCancelled = bulkRefreshCancelRef.current;
+    setBulkRefresh({ running: false, mode: null, done: 0, total: 0 });
+    await fetchMappedVendors(activeTab === 'all-vendors' ? 'ALL' : selectedClient?.id);
+
+    const breakdown = `GST: ${gstUpdated}, GSTR-7: ${gstr7Updated}, MSME: ${msmeUpdated}`;
+    const totalSkipped = plan.skippedUpToDate + skippedCount;
+    if (wasCancelled) {
+      showToast(
+        `Direct API Update stopped: ${updatedCount} updated (${breakdown}), ${totalSkipped} skipped${failCount + partialCount ? `, ${failCount + partialCount} error(s)` : ''}.`,
+        updatedCount > 0 ? 'success' : 'error'
+      );
+    } else if (failCount > 0 || partialCount > 0) {
+      showToast(
+        `Direct API Update finished: ${updatedCount} updated (${breakdown}), ${partialCount} partial, ${failCount} failed, ${totalSkipped} skipped${lastError ? ` (${lastError})` : ''}`,
+        updatedCount > 0 || partialCount > 0 ? 'success' : 'error'
+      );
+    } else {
+      showToast(`Direct API Update complete: ${updatedCount} vendor(s) updated (${breakdown}), ${totalSkipped} up-to-date skipped.`);
     }
   };
 
@@ -3765,6 +3882,17 @@ export default function ClientVendorMapping({ currentUser }) {
           background: #ede9fe;
           border-color: #c4b5fd;
         }
+        .btn-direct-api-update {
+          color: #ffffff;
+          background: linear-gradient(135deg, #0f766e 0%, #0d9488 100%);
+          border: 1px solid #0f766e;
+          box-shadow: 0 2px 6px rgba(15, 118, 110, 0.22);
+        }
+        .btn-direct-api-update:hover:not(:disabled) {
+          background: linear-gradient(135deg, #115e59 0%, #0f766e 100%);
+          border-color: #115e59;
+          transform: translateY(-1px);
+        }
         .btn-refresh-stop {
           color: #dc2626;
           background: #fef2f2;
@@ -5477,9 +5605,25 @@ export default function ClientVendorMapping({ currentUser }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', maxWidth: '100%' }}>
           <button
             type="button"
+            className="btn-refresh-action btn-direct-api-update"
+            onClick={handleDirectApiUpdate}
+            disabled={bulkRefresh.running || directUpdatePreparing}
+            title="Refresh GSTN/GSTR-1/3B (>1 month), GSTR-7 (>1 month), and MSME (>12 months) for all stale vendors"
+          >
+            {directUpdatePreparing ? (
+              <><Loader2 size={14} className="spin-icon" /> Checking Vendors...</>
+            ) : bulkRefresh.running && bulkRefresh.mode === 'direct' ? (
+              <><Loader2 size={14} className="spin-icon" /> Direct API Update ({bulkRefresh.done}/{bulkRefresh.total})</>
+            ) : (
+              <><Zap size={14} /> Direct API Update</>
+            )}
+          </button>
+
+          <button
+            type="button"
             className="btn-refresh-action btn-refresh-gst"
             onClick={() => handleBulkRefresh('gst')}
-            disabled={bulkRefresh.running || !filteredMappedVendors.length}
+            disabled={bulkRefresh.running || directUpdatePreparing || !filteredMappedVendors.length}
             title="Fetch latest GST company details & filing delays for displayed vendors"
           >
             {bulkRefresh.running && bulkRefresh.mode === 'gst' ? (
@@ -5493,7 +5637,7 @@ export default function ClientVendorMapping({ currentUser }) {
             type="button"
             className="btn-refresh-action btn-refresh-msme"
             onClick={() => handleBulkRefresh('msme')}
-            disabled={bulkRefresh.running || !filteredMappedVendors.length}
+            disabled={bulkRefresh.running || directUpdatePreparing || !filteredMappedVendors.length}
             title="Refresh MSME registration status (Registered / Not Registered) for displayed vendors"
           >
             {bulkRefresh.running && bulkRefresh.mode === 'msme' ? (
@@ -5507,7 +5651,7 @@ export default function ClientVendorMapping({ currentUser }) {
             type="button"
             className="btn-refresh-action btn-refresh-gstr7"
             onClick={() => handleBulkRefresh('gstr7')}
-            disabled={bulkRefresh.running || !filteredMappedVendors.length}
+            disabled={bulkRefresh.running || directUpdatePreparing || !filteredMappedVendors.length}
             title="Refresh GSTR-7 status via PAN-to-GST & GSTR-7 lookup for displayed vendors"
           >
             {bulkRefresh.running && bulkRefresh.mode === 'gstr7' ? (
