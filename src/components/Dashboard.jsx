@@ -28,6 +28,7 @@ import GstCard from "./GstCard";
 import GstDetailsModal from "./GstDetailsModal";
 import GstQuickEditRow from "./GstQuickEditRow";
 import { getGstr7Display } from "../utils/gstr7Display";
+import { matchesMsmeFilter } from "../utils/msmeFilterHelper";
 
 const getScoreColor = (score, thresholds) => {
   if (score === null || score === undefined) return "";
@@ -552,6 +553,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
   const [scoreFilter, setScoreFilter] = useState("all"); // 'all', 'good', 'okay', 'watch'
   const [sourceFilter, setSourceFilter] = useState("all"); // 'all', 'api', 'manual', 'error'
   const [turnoverFilter, setTurnoverFilter] = useState("all"); // 'all', 'below3'
+  const [msmeFilter, setMsmeFilter] = useState("all"); // 'all', 'registered', 'not_registered', 'not_updated'
   const [sortBy, setSortBy] = useState("latest"); // 'latest', 'oldest', 'score_desc', 'score_asc', 'name_asc'
 
   // ── Last 6 GST numbers searched history (persistent in localStorage) ──
@@ -760,6 +762,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
       setScoreFilter("all");
       setTurnoverFilter("all");
       setSourceFilter("all");
+      setMsmeFilter("all");
       setSortBy("latest");
     }
   }, [forceRefreshFlag, currentUser]);
@@ -868,6 +871,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
           setTurnoverFilter("all");
           setSourceFilter("all");
           setScoreFilter("all");
+          setMsmeFilter("all");
           setSearchTerm(targetGstin);
           handleOpenVendorModal(saved);
         } else {
@@ -893,7 +897,10 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
 
     const enriched = {
       ...updatedItem,
-      scoreCalculatedAt: updatedItem.scoreCalculatedAt || new Date().toISOString(),
+      scoreCalculatedAt:
+        updatedItem.scoreCalculatedAt !== undefined
+          ? updatedItem.scoreCalculatedAt
+          : new Date().toISOString(),
     };
 
     setGstList((prev) => {
@@ -1123,6 +1130,10 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
       });
     }
 
+    if (msmeFilter !== "all") {
+      list = list.filter((g) => matchesMsmeFilter(g, msmeFilter));
+    }
+
     if (turnoverFilter === "below3") {
       list = list.filter((g) => {
         const val = parseTurnoverToCrore(g.aggregateTurnover);
@@ -1180,7 +1191,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
       if (!timeA && timeB) return 1;
       return a.gstin.localeCompare(b.gstin);
     });
-  }, [gstList, searchTerm, scoreFilter, sourceFilter, turnoverFilter, sortBy, thresholds]);
+  }, [gstList, searchTerm, scoreFilter, sourceFilter, turnoverFilter, msmeFilter, sortBy, thresholds]);
 
   const handleAdminRefresh = async () => {
     if (selectedGstins.size === 0) return;
@@ -1244,7 +1255,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
   // Reset pagination only when search or filter criteria change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchTerm, scoreFilter, sourceFilter, turnoverFilter]);
+  }, [searchTerm, scoreFilter, sourceFilter, turnoverFilter, msmeFilter]);
 
   // Derived paginated lists
   const paginatedNormalList = useMemo(() => {
@@ -1629,122 +1640,95 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
             }}
           >
             <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "0.55rem 0.95rem" }}>
-              {/* Score Segmented Filter */}
-              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
-                <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
-                  SCORE
-                </span>
-                <div style={{ display: "inline-flex", flexWrap: "wrap", maxWidth: "100%", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
-                  {[
+              {[
+                {
+                  key: "score",
+                  label: "SCORE",
+                  value: scoreFilter,
+                  onChange: setScoreFilter,
+                  options: [
                     { id: "all", label: "All", activeBg: "#00bfff", activeColor: "#ffffff" },
                     { id: "watch", label: ">30 Watch", dot: "var(--danger-color)", activeBg: "#fee2e2", activeColor: "#b91c1c" },
                     { id: "okay", label: "20–30 Okay", dot: "var(--warning-color)", activeBg: "#fef3c7", activeColor: "#92400e" },
                     { id: "good", label: "<20 Good", dot: "var(--success-color)", activeBg: "#dcfce7", activeColor: "#15803d" },
-                  ].map((opt) => {
-                    const active = scoreFilter === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setScoreFilter(opt.id !== "all" && active ? "all" : opt.id)}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "0.35rem",
-                          padding: "0.25rem 0.55rem",
-                          borderRadius: "6px",
-                          border: "none",
-                          background: active ? opt.activeBg : "transparent",
-                          color: active ? opt.activeColor : "#475569",
-                          fontSize: "0.76rem",
-                          fontWeight: 600,
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {opt.dot && (
-                          <span style={{ width: "7px", height: "7px", borderRadius: "50%", backgroundColor: opt.dot, flexShrink: 0 }} />
-                        )}
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Turnover Segmented Filter */}
-              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
-                <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
-                  TURNOVER
-                </span>
-                <div style={{ display: "inline-flex", flexWrap: "wrap", maxWidth: "100%", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
-                  {[
+                  ],
+                },
+                {
+                  key: "turnover",
+                  label: "TURNOVER",
+                  value: turnoverFilter,
+                  onChange: setTurnoverFilter,
+                  options: [
                     { id: "all", label: "All", activeBg: "#00bfff", activeColor: "#ffffff" },
                     { id: "below3", label: "₹ ≤ 3 Cr", activeBg: "#ede9fe", activeColor: "#6d28d9" },
-                  ].map((opt) => {
-                    const active = turnoverFilter === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setTurnoverFilter(opt.id !== "all" && active ? "all" : opt.id)}
-                        style={{
-                          padding: "0.25rem 0.55rem",
-                          borderRadius: "6px",
-                          border: "none",
-                          background: active ? opt.activeBg : "transparent",
-                          color: active ? opt.activeColor : "#475569",
-                          fontSize: "0.76rem",
-                          fontWeight: 600,
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Source Segmented Filter */}
-              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
-                <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
-                  SOURCE
-                </span>
-                <div style={{ display: "inline-flex", flexWrap: "wrap", maxWidth: "100%", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
-                  {[
+                  ],
+                },
+                {
+                  key: "source",
+                  label: "SOURCE",
+                  value: sourceFilter,
+                  onChange: setSourceFilter,
+                  options: [
                     { id: "all", label: "All", activeBg: "#00bfff", activeColor: "#ffffff" },
                     { id: "api", label: "API", activeBg: "#dbeafe", activeColor: "#1e40af" },
                     { id: "manual", label: "Manual", activeBg: "#ffedd5", activeColor: "#9a3412" },
                     { id: "error", label: "Errors", activeBg: "#fee2e2", activeColor: "#b91c1c" },
-                  ].map((opt) => {
-                    const active = sourceFilter === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setSourceFilter(opt.id !== "all" && active ? "all" : opt.id)}
-                        style={{
-                          padding: "0.25rem 0.55rem",
-                          borderRadius: "6px",
-                          border: "none",
-                          background: active ? opt.activeBg : "transparent",
-                          color: active ? opt.activeColor : "#475569",
-                          fontSize: "0.76rem",
-                          fontWeight: 600,
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
+                  ],
+                },
+                {
+                  key: "msme",
+                  label: "MSME",
+                  value: msmeFilter,
+                  onChange: setMsmeFilter,
+                  options: [
+                    { id: "all", label: "All", activeBg: "#00bfff", activeColor: "#ffffff" },
+                    { id: "registered", label: "Registered", dot: "#16a34a", activeBg: "#dcfce7", activeColor: "#15803d" },
+                    { id: "not_registered", label: "Not Registered", dot: "#64748b", activeBg: "#e2e8f0", activeColor: "#334155" },
+                    { id: "not_updated", label: "Not Updated", dot: "#d97706", activeBg: "#fef3c7", activeColor: "#92400e" },
+                  ],
+                },
+              ].map((group) => (
+                <div key={group.key} style={{ display: "flex", alignItems: "center", gap: "0.4rem", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: "0.68rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
+                    {group.label}
+                  </span>
+                  <div style={{ display: "inline-flex", flexWrap: "wrap", maxWidth: "100%", background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "8px", padding: "2px", gap: "2px" }}>
+                    {group.options.map((opt) => {
+                      const active = group.value === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => group.onChange(opt.id !== "all" && active ? "all" : opt.id)}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.35rem",
+                            padding: "0.25rem 0.55rem",
+                            borderRadius: "6px",
+                            border: "none",
+                            background: active ? opt.activeBg : "transparent",
+                            color: active ? opt.activeColor : "#475569",
+                            fontSize: "0.76rem",
+                            fontWeight: 600,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {opt.dot && (
+                            <span style={{ width: "7px", height: "7px", borderRadius: "50%", backgroundColor: opt.dot, flexShrink: 0 }} />
+                          )}
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              ))}
             </div>
 
             {/* Right: Active Summary + Reset + Sort */}
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap", marginLeft: "auto" }}>
-              {(searchTerm.trim() || scoreFilter !== "all" || turnoverFilter !== "all" || sourceFilter !== "all") && (
+              {(searchTerm.trim() || scoreFilter !== "all" || turnoverFilter !== "all" || sourceFilter !== "all" || msmeFilter !== "all") && (
                 <>
                   <span
                     style={{
@@ -1765,6 +1749,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
                       setScoreFilter("all");
                       setTurnoverFilter("all");
                       setSourceFilter("all");
+                      setMsmeFilter("all");
                     }}
                     style={{
                       fontSize: "0.74rem",

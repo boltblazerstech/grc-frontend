@@ -27,6 +27,7 @@ import {
     X
 } from 'lucide-react';
 import { getGstr7Display } from '../utils/gstr7Display';
+import { getMsmeFilterStatus } from '../utils/msmeFilterHelper';
 import {
     getRolling12Months,
     resolveReturnHistory,
@@ -372,6 +373,8 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
             setMsmeOverride(res);
             if (res?.source === 'BLOCKED_LIMIT' || res?.source === 'API_ERROR') {
                 setMsmeActionMsg(res.message);
+            } else if (onUpdate && res) {
+                onUpdate({ gstin: gst.gstin, scoreCalculatedAt: gst.scoreCalculatedAt ?? null, msme: res });
             }
         } catch (err) {
             if (err.data) setMsmeOverride(err.data);
@@ -510,9 +513,9 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
 
     // MSME state (Database-only on load -> ₹0 external API spend)
     const msme = msmeOverride || gst.msme || null;
-    const msmeRawStatus = (msme?.msmeStatus || '').trim().toUpperCase();
-    const isMsmeRegistered = msmeRawStatus === 'VERIFIED' || msmeRawStatus === 'YES';
-    const isMsmeNotRegistered = msmeRawStatus === 'NO';
+    const msmeCategory = getMsmeFilterStatus({ msme });
+    const isMsmeRegistered = msmeCategory === 'registered';
+    const isMsmeNotRegistered = msmeCategory === 'not_registered';
 
     let msmePill = { text: 'Not checked', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
     if (isMsmeRegistered) {
