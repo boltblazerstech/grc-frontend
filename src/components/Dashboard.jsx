@@ -552,7 +552,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
   const [searchTerm, setSearchTerm] = useState("");
   const [scoreFilter, setScoreFilter] = useState("all"); // 'all', 'good', 'okay', 'watch'
   const [sourceFilter, setSourceFilter] = useState("all"); // 'all', 'api', 'manual', 'error'
-  const [turnoverFilter, setTurnoverFilter] = useState("all"); // 'all', 'below3'
+  const [turnoverFilter, setTurnoverFilter] = useState("all"); // 'all', 'below5'
   const [msmeFilter, setMsmeFilter] = useState("all"); // 'all', 'registered', 'not_registered', 'not_updated'
   const [sortBy, setSortBy] = useState("latest"); // 'latest', 'oldest', 'score_desc', 'score_asc', 'name_asc'
 
@@ -695,7 +695,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
     setExistingGstMatch(null);
     setNewGstInput("");
     const tVal = parseTurnoverToCrore(target.aggregateTurnover);
-    if (turnoverFilter === "below3" && tVal !== null && tVal > 3) {
+    if (turnoverFilter === "below5" && tVal !== null && tVal > 5) {
       setTurnoverFilter("all");
     }
     setSearchTerm(target.gstin);
@@ -1134,11 +1134,11 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
       list = list.filter((g) => matchesMsmeFilter(g, msmeFilter));
     }
 
-    if (turnoverFilter === "below3") {
+    if (turnoverFilter === "below5") {
       list = list.filter((g) => {
         const val = parseTurnoverToCrore(g.aggregateTurnover);
-        // Include NA (null) and values <= 3 Cr
-        return val === null || val <= 3;
+        // Include NA (null) and values <= 5 Cr
+        return val === null || val <= 5;
       });
       // When turnover filter is active, sort by turnover ascending (NA last)
       return list.sort((a, b) => {
@@ -1660,7 +1660,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
                   onChange: setTurnoverFilter,
                   options: [
                     { id: "all", label: "All", activeBg: "#00bfff", activeColor: "#ffffff" },
-                    { id: "below3", label: "₹ ≤ 3 Cr", activeBg: "#ede9fe", activeColor: "#6d28d9" },
+                    { id: "below5", label: "₹ ≤ 5 Cr", activeBg: "#ede9fe", activeColor: "#6d28d9" },
                   ],
                 },
                 {
