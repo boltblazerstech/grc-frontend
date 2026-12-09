@@ -62,7 +62,14 @@ export function evaluateVendorDirectUpdateEligibility(vendor, now = new Date()) 
       ? null
       : vendor?.msmeLastFetchedAt;
 
-  const gstDue = isTimestampStale(effectiveGstTimestamp, GST_STALE_MONTHS, now);
+  const normalizedSource = (vendor?.source || '').trim().toUpperCase();
+  const hasMissingDelayedMonths =
+    normalizedDataSource !== 'MANUAL' &&
+    normalizedSource !== 'MANUAL' &&
+    (((Number(vendor?.delayCountGstr1) || 0) > 0 && !(vendor?.delayedMonthsGstr1 || '').trim()) ||
+      ((Number(vendor?.delayCountGstr3b) || 0) > 0 && !(vendor?.delayedMonthsGstr3b || '').trim()));
+
+  const gstDue = isTimestampStale(effectiveGstTimestamp, GST_STALE_MONTHS, now) || hasMissingDelayedMonths;
   const gstr7Due = isTimestampStale(effectiveGstr7Timestamp, GSTR7_STALE_MONTHS, now);
   const msmeDue = isTimestampStale(effectiveMsmeTimestamp, MSME_STALE_MONTHS, now);
 

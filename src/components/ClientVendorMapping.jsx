@@ -1028,7 +1028,7 @@ export default function ClientVendorMapping({ currentUser }) {
     });
   };
 
-  const handleApplyMonths = () => {
+  const handleApplyMonths = (saveImmediately = false) => {
     const gstin = monthPicker.vendorGstin;
     const field = monthPicker.field;
 
@@ -1047,24 +1047,172 @@ export default function ClientVendorMapping({ currentUser }) {
     });
 
     const monthsStr = standardized.join(', ');
+    const existing = inlineCompliance[gstin] || { gstr1: 0, gstr3b: 0, gstr1Months: '', gstr3bMonths: '' };
+    const nextEntry = {
+      ...existing,
+      [field]: standardized.length,
+      [field === 'gstr1' ? 'gstr1Months' : 'gstr3bMonths']: monthsStr
+    };
+
+    setInlineCompliance(prev => ({
+      ...prev,
+      [gstin]: nextEntry
+    }));
+
+    setMonthPicker(prev => ({ ...prev, isOpen: false }));
+
+    if (saveImmediately) {
+      handleSaveCompliance(gstin, nextEntry);
+    }
+  };
+
+  const handleRemoveDelayedMonth = (vendor, field, tokenToRemove) => {
+    const gstin = vendor.vendorGstin;
+    const monthsKey = field === 'gstr1' ? 'gstr1Months' : 'gstr3bMonths';
+    const dtoMonthsKey = field === 'gstr1' ? 'delayedMonthsGstr1' : 'delayedMonthsGstr3b';
+    const rawStr = (inlineCompliance[gstin]?.[monthsKey] ?? vendor[dtoMonthsKey] ?? '').trim();
+    const tokens = rawStr ? rawStr.split(',').map(s => s.trim()).filter(Boolean) : [];
+    const targetClean = tokenToRemove.trim().toLowerCase();
+    const removeIdx = tokens.findIndex(tok => tok.toLowerCase() === targetClean);
+    const nextTokens = removeIdx >= 0 ? tokens.filter((_, idx) => idx !== removeIdx) : tokens;
+    const nextMonthsStr = nextTokens.join(', ');
 
     setInlineCompliance(prev => {
-      const existing = prev[gstin] || { gstr1: 0, gstr3b: 0, gstr1Months: '', gstr3bMonths: '' };
+      const existing = prev[gstin] || {
+        gstr1: vendor.delayCountGstr1 ?? 0,
+        gstr3b: vendor.delayCountGstr3b ?? 0,
+        gstr1Months: vendor.delayedMonthsGstr1 || '',
+        gstr3bMonths: vendor.delayedMonthsGstr3b || ''
+      };
       return {
         ...prev,
         [gstin]: {
           ...existing,
-          [field]: standardized.length,
-          [field === 'gstr1' ? 'gstr1Months' : 'gstr3bMonths']: monthsStr
+          [field]: nextTokens.length,
+          [monthsKey]: nextMonthsStr
         }
       };
     });
-
-    setMonthPicker(prev => ({ ...prev, isOpen: false }));
   };
 
-  const handleSaveCompliance = async (vendorGstin) => {
-    const values = inlineCompliance[vendorGstin];
+  const renderComplianceDelayCell = ({
+    vendor,
+    field,
+    countVal,
+    monthsStr,
+    isModified,
+    saveStatus,
+    dotColor = null,
+    isMissingBadge = false,
+    inputClassName
+  }) => {
+    const gstin = vendor.vendorGstin;
+    const isGstr1 = field === 'gstr1';
+    const label = isGstr1 ? 'GSTR-1' : 'GSTR-3B';
+    const monthTokens = (monthsStr || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+    const numericCount = typeof countVal === 'number' ? countVal : (parseInt(countVal, 10) || 0);
+    const hasMissingMonthsPrompt = !isMissingBadge && numericCount > 0 && monthTokens.length === 0;
+
+    return (
+      <div className="compliance-cell">
+        <div className="compliance-top-row">
+          {dotColor && (
+            <span
+              className="circular-dot-indicator"
+              style={{ backgroundColor: dotColor, marginRight: '3px' }}
+              title={`${label} delay: ${countVal}`}
+            />
+          )}
+          {isMissingBadge ? (
+            <span
+              className="gstr3b-na-badge"
+              title="GSTR-3B is missing (N/A) — row marked critical risk red. Click to set delay count."
+              onClick={() => handleComplianceChange(gstin, 'gstr3b', 0)}
+              style={{ cursor: 'pointer' }}
+            >
+              N/A
+            </span>
+          ) : (
+            <input
+              type="number"
+              min="0"
+              max="36"
+              className={`compliance-edit-box ${inputClassName}`}
+              value={countVal}
+              onChange={(e) => handleComplianceChange(gstin, field, e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleSaveAllCompliance()}
+              title={`Edit ${label} delay count`}
+            />
+          )}
+          <button
+            type="button"
+            className={`btn-month-picker ${monthTokens.length > 0 ? 'has-months' : ''}`}
+            onClick={(e) => { e.preventDefault(); e.stopPropagation(); openMonthPicker(vendor, field); }}
+            title={monthsStr ? `Delayed months: ${monthsStr} (Click to edit)` : `Select delayed months for ${label}`}
+          >
+            <Calendar size={13} />
+          </button>
+          {isModified && saveStatus !== 'saving' && (
+            <button
+              type="button"
+              className="btn-inline-save-cell"
+              onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleSaveCompliance(gstin); }}
+              title={`Save ${label} changes for ${gstin}`}
+            >
+              <Save size={10} /> Save
+            </button>
+          )}
+          {isModified && saveStatus !== 'saving' && <span className="dirty-dot" title="Unsaved changes" />}
+          {saveStatus === 'saving' && <Loader2 size={13} className="spin-icon" color="#7c3aed" />}
+          {saveStatus === 'saved' && <span className="save-indicator">✓</span>}
+        </div>
+
+        {(monthTokens.length > 0 || !isMissingBadge) && (
+          <div className="compliance-months-chips">
+            {monthTokens.map((mTok, idx) => (
+              <span key={`${gstin}-${field}-${mTok}-${idx}`} className="compliance-month-chip">
+                <button
+                  type="button"
+                  className="compliance-chip-label"
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); openMonthPicker(vendor, field); }}
+                  title={`Click to edit delayed months (${monthsStr})`}
+                >
+                  {mTok}
+                </button>
+                <button
+                  type="button"
+                  className="compliance-chip-remove"
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleRemoveDelayedMonth(vendor, field, mTok); }}
+                  title={`Remove ${mTok} from ${label} delayed months`}
+                  aria-label={`Remove ${mTok}`}
+                >
+                  <X size={9} />
+                </button>
+              </span>
+            ))}
+            {!isMissingBadge && (
+              <button
+                type="button"
+                className={`btn-inline-add-month ${hasMissingMonthsPrompt ? 'needs-months' : ''}`}
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); openMonthPicker(vendor, field); }}
+                title={hasMissingMonthsPrompt
+                  ? `${numericCount} delay(s) recorded without month names — click to add delayed months`
+                  : `Add or edit ${label} delayed months`}
+              >
+                <Plus size={9} /> {hasMissingMonthsPrompt ? 'Add months' : (monthTokens.length > 0 ? 'Edit' : 'Month')}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const handleSaveCompliance = async (vendorGstin, overrideValues = null) => {
+    const values = overrideValues || inlineCompliance[vendorGstin];
     if (!values) return;
 
     setSavingGstins(prev => ({ ...prev, [vendorGstin]: 'saving' }));
@@ -3965,6 +4113,18 @@ export default function ClientVendorMapping({ currentUser }) {
           color: #ffffff !important;
         }
 
+        .row-critical-risk .compliance-month-chip {
+          background: rgba(255, 255, 255, 0.94);
+          color: #b91c1c;
+          border-color: #fecaca;
+        }
+
+        .row-critical-risk .btn-inline-add-month {
+          background: rgba(255, 255, 255, 0.92);
+          color: #b91c1c;
+          border-color: #fecaca;
+        }
+
         /* Keep badges readable and high-contrast on white pill backgrounds in critical risk red rows */
         .row-critical-risk .status-pill.status-active {
           background-color: #ffffff !important;
@@ -4494,6 +4654,116 @@ export default function ClientVendorMapping({ currentUser }) {
           letter-spacing: -0.01em;
           padding: 1px 3px;
           max-width: 150px;
+        }
+
+        .compliance-months-chips {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: center;
+          gap: 3px;
+          margin-top: 4px;
+          max-width: 175px;
+        }
+
+        .compliance-month-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 2px;
+          padding: 1px 5px;
+          border-radius: 999px;
+          background: #fef2f2;
+          border: 1px solid #fca5a5;
+          color: #b91c1c;
+          font-size: 0.69rem;
+          font-weight: 700;
+          line-height: 1.3;
+        }
+
+        .compliance-chip-label {
+          border: none;
+          background: transparent;
+          color: inherit;
+          font: inherit;
+          padding: 0;
+          cursor: pointer;
+        }
+
+        .compliance-chip-label:hover {
+          text-decoration: underline;
+        }
+
+        .compliance-chip-remove {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 13px;
+          height: 13px;
+          padding: 0;
+          border: none;
+          border-radius: 50%;
+          background: rgba(185, 28, 28, 0.12);
+          color: inherit;
+          cursor: pointer;
+          transition: background 0.12s ease;
+        }
+
+        .compliance-chip-remove:hover {
+          background: #dc2626;
+          color: #ffffff;
+        }
+
+        .btn-inline-add-month {
+          display: inline-flex;
+          align-items: center;
+          gap: 2px;
+          padding: 1px 6px;
+          border-radius: 999px;
+          border: 1px dashed #cbd5e1;
+          background: #f8fafc;
+          color: #475569;
+          font-family: inherit;
+          font-size: 0.67rem;
+          font-weight: 700;
+          cursor: pointer;
+          transition: all 0.15s ease;
+        }
+
+        .btn-inline-add-month:hover {
+          border-color: #7c3aed;
+          color: #7c3aed;
+          background: #f5f3ff;
+        }
+
+        .btn-inline-add-month.needs-months {
+          border: 1px solid #f59e0b;
+          background: #fef3c7;
+          color: #92400e;
+        }
+
+        .btn-inline-add-month.needs-months:hover {
+          background: #fde68a;
+          border-color: #d97706;
+        }
+
+        .btn-inline-save-cell {
+          display: inline-flex;
+          align-items: center;
+          gap: 2px;
+          padding: 1px 6px;
+          border-radius: 5px;
+          border: 1px solid #7c3aed;
+          background: #7c3aed;
+          color: #ffffff;
+          font-family: inherit;
+          font-size: 0.66rem;
+          font-weight: 700;
+          cursor: pointer;
+          box-shadow: 0 1px 2px rgba(124, 58, 237, 0.25);
+        }
+
+        .btn-inline-save-cell:hover {
+          background: #6d28d9;
         }
 
         /* Month Picker Modal Styles */
@@ -6120,47 +6390,21 @@ export default function ClientVendorMapping({ currentUser }) {
 
                       {/* GSTR1 (Directly Editable) */}
                       <td style={{ textAlign: 'center' }}>
-                        <div className="compliance-cell">
-                          <div className="compliance-top-row">
-                            <span
-                              className="circular-dot-indicator"
-                              style={{ backgroundColor: gstr1DotColor, marginRight: '3px' }}
-                              title={`GSTR-1 delay: ${gstr1Val}`}
-                            />
-                            <input
-                              type="number"
-                              min="0"
-                              max="36"
-                              className={`compliance-edit-box ${
-                                isGstr1Modified
-                                  ? 'is-dirty'
-                                  : gstr1Val > 0 
-                                    ? 'compliance-has-delay' 
-                                    : 'compliance-zero'
-                              }`}
-                              value={gstr1Val}
-                              onChange={(e) => handleComplianceChange(gstin, 'gstr1', e.target.value)}
-                              onKeyDown={(e) => e.key === 'Enter' && handleSaveAllCompliance()}
-                              title="Edit GSTR-1 delay count"
-                            />
-                            <button
-                              type="button"
-                              className={`btn-month-picker ${gstr1Months ? 'has-months' : ''}`}
-                              onClick={(e) => { e.preventDefault(); e.stopPropagation(); openMonthPicker(vendor, 'gstr1'); }}
-                              title={gstr1Months ? `Delayed months: ${gstr1Months} (Click to edit)` : "Select delayed months for GSTR-1"}
-                            >
-                              <Calendar size={13} />
-                            </button>
-                            {isGstr1Modified && <span className="dirty-dot" title="Unsaved changes" />}
-                            {saveStatus === 'saving' && <Loader2 size={13} className="spin-icon" color="#7c3aed" />}
-                            {saveStatus === 'saved' && <span className="save-indicator">✓</span>}
-                          </div>
-                          {gstr1Months && (
-                            <span className="compliance-months-display" title={`Delayed months: ${gstr1Months}`}>
-                              {gstr1Months}
-                            </span>
-                          )}
-                        </div>
+                        {renderComplianceDelayCell({
+                          vendor,
+                          field: 'gstr1',
+                          countVal: gstr1Val,
+                          monthsStr: gstr1Months,
+                          isModified: isGstr1Modified,
+                          saveStatus,
+                          dotColor: gstr1DotColor,
+                          isMissingBadge: false,
+                          inputClassName: isGstr1Modified
+                            ? 'is-dirty'
+                            : gstr1Val > 0
+                              ? 'compliance-has-delay'
+                              : 'compliance-zero'
+                        })}
                       </td>
 
                       {/* GSTR3B (Delayed) (Directly Editable) */}
@@ -6168,55 +6412,23 @@ export default function ClientVendorMapping({ currentUser }) {
                         className={!isEntireRowRed ? (typeof gstr3bVal === 'number' && gstr3bVal > 2 ? 'cell-bg-red' : (typeof gstr3bVal === 'number' && gstr3bVal >= 1 ? 'cell-bg-yellow' : '')) : ''}
                         style={{ textAlign: 'center' }}
                       >
-                        <div className="compliance-cell">
-                          <div className="compliance-top-row">
-                            {isGstr3bMissing ? (
-                              <span
-                                className="gstr3b-na-badge"
-                                title="GSTR-3B is missing (N/A) — row marked critical risk red. Click to set delay count."
-                                onClick={() => handleComplianceChange(gstin, 'gstr3b', 0)}
-                                style={{ cursor: 'pointer' }}
-                              >
-                                N/A
-                              </span>
-                            ) : (
-                              <input
-                                type="number"
-                                min="0"
-                                max="36"
-                                className={`compliance-edit-box ${
-                                  isGstr3bModified
-                                    ? 'is-dirty'
-                                    : gstr3bVal >= 2 
-                                      ? 'compliance-high-delay' 
-                                      : gstr3bVal > 0 
-                                        ? 'compliance-has-delay' 
-                                        : 'compliance-zero'
-                                }`}
-                                value={gstr3bVal}
-                                onChange={(e) => handleComplianceChange(gstin, 'gstr3b', e.target.value)}
-                                onKeyDown={(e) => e.key === 'Enter' && handleSaveAllCompliance()}
-                                title="Edit GSTR-3B delay count"
-                              />
-                            )}
-                            <button
-                              type="button"
-                              className={`btn-month-picker ${gstr3bMonths ? 'has-months' : ''}`}
-                              onClick={(e) => { e.preventDefault(); e.stopPropagation(); openMonthPicker(vendor, 'gstr3b'); }}
-                              title={gstr3bMonths ? `Delayed months: ${gstr3bMonths} (Click to edit)` : "Select delayed months for GSTR-3B"}
-                            >
-                              <Calendar size={13} />
-                            </button>
-                            {isGstr3bModified && <span className="dirty-dot" title="Unsaved changes" />}
-                            {saveStatus === 'saving' && <Loader2 size={13} className="spin-icon" color="#7c3aed" />}
-                            {saveStatus === 'saved' && <span className="save-indicator">✓</span>}
-                          </div>
-                          {gstr3bMonths && (
-                            <span className="compliance-months-display" title={`Delayed months: ${gstr3bMonths}`}>
-                              {gstr3bMonths}
-                            </span>
-                          )}
-                        </div>
+                        {renderComplianceDelayCell({
+                          vendor,
+                          field: 'gstr3b',
+                          countVal: gstr3bVal,
+                          monthsStr: gstr3bMonths,
+                          isModified: isGstr3bModified,
+                          saveStatus,
+                          dotColor: null,
+                          isMissingBadge: isGstr3bMissing,
+                          inputClassName: isGstr3bModified
+                            ? 'is-dirty'
+                            : gstr3bVal >= 2
+                              ? 'compliance-high-delay'
+                              : gstr3bVal > 0
+                                ? 'compliance-has-delay'
+                                : 'compliance-zero'
+                        })}
                       </td>
 
                       {/* GSTR7R */}
@@ -7626,7 +7838,7 @@ export default function ClientVendorMapping({ currentUser }) {
               </div>
             </div>
 
-            <div className="modal-footer" style={{ padding: '0.9rem 1.35rem', display: 'flex', justifyContent: 'flex-end', gap: '0.6rem' }}>
+            <div className="modal-footer" style={{ padding: '0.9rem 1.35rem', display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn-secondary-sm"
@@ -7636,10 +7848,19 @@ export default function ClientVendorMapping({ currentUser }) {
               </button>
               <button
                 type="button"
-                className="btn-primary-gradient"
-                onClick={handleApplyMonths}
+                className="btn-secondary-sm"
+                onClick={() => handleApplyMonths(false)}
+                title="Update table cell locally (click Save later)"
               >
-                <Check size={15} /> Apply ({monthPicker.selectedMonths.length})
+                <Check size={14} /> Apply ({monthPicker.selectedMonths.length})
+              </button>
+              <button
+                type="button"
+                className="btn-primary-gradient"
+                onClick={() => handleApplyMonths(true)}
+                title="Update delayed months and save to database immediately"
+              >
+                <Save size={15} /> Apply & Save ({monthPicker.selectedMonths.length})
               </button>
             </div>
           </div>

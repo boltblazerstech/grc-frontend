@@ -1011,9 +1011,29 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                     )}
 
                     {msme?.enterpriseType && (
-                        <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                        <div
+                            style={{ fontSize: '0.76rem', color: '#64748b' }}
+                            title={msme.classificationYear ? `Classification year ${msme.classificationYear}` : undefined}
+                        >
                             <span>Category </span>
                             <strong style={{ color: '#0f172a', fontWeight: 700 }}>{msme.enterpriseType}</strong>
+                        </div>
+                    )}
+
+                    {(msme?.lastYearEnterpriseType || (isMsmeRegistered && msme?.enterpriseType)) && (
+                        <div
+                            style={{ fontSize: '0.76rem', color: '#64748b' }}
+                            title={msme.lastYearEnterpriseType
+                                ? `Last year category${msme.lastYearClassificationYear ? ` (${msme.lastYearClassificationYear})` : ''}${msme.lastYearDataYear ? ` • Data year ${msme.lastYearDataYear}` : ''}`
+                                : 'No prior year classification found in Udyam record'}
+                        >
+                            <span>Last year category </span>
+                            <strong style={{ color: msme.lastYearEnterpriseType ? '#0f172a' : '#64748b', fontWeight: 700 }}>
+                                {msme.lastYearEnterpriseType || 'N/A'}
+                            </strong>
+                            {msme.lastYearEnterpriseType && msme.lastYearClassificationYear && (
+                                <span style={{ color: '#94a3b8', fontSize: '0.7rem' }}> ({msme.lastYearClassificationYear})</span>
+                            )}
                         </div>
                     )}
 
