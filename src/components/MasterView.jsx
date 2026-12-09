@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Table2, RefreshCw, Loader2, CheckCircle2, XCircle, Search, ArrowUp, ArrowDown, ArrowUpDown, CloudDownload, Copy, Check, Trash2 } from "lucide-react";
+import { ArrowLeft, Table2, RefreshCw, Loader2, CheckCircle2, XCircle, Search, ArrowUp, ArrowDown, ArrowUpDown, CloudDownload, Copy, Check, Trash2, ShieldCheck } from "lucide-react";
 import { apiClient } from "../api/apiClient";
 import { getGstr7Display } from "../utils/gstr7Display";
+import { matchesMsmeFilter, getMsmeDisplayMeta } from "../utils/msmeFilterHelper";
 import GstDetailsModal from "./GstDetailsModal";
 
 const REFRESH_ICON_RESET_MS = 3000;
@@ -41,6 +42,13 @@ const GSTR7_FILTER_OPTIONS = [
   { value: "others", label: "Others" },
 ];
 
+const MSME_FILTER_OPTIONS = [
+  { value: "all", label: "All" },
+  { value: "updated", label: "Updated" },
+  { value: "not_updated", label: "Not Updated" },
+  { value: "registered", label: "Registered" },
+];
+
 // Buckets a company into one of the GSTR7 filter categories using the same
 // text getGstr7Display renders in the "GSTR7 No" column.
 const getGstr7Category = (c) => {
@@ -53,17 +61,24 @@ const getGstr7Category = (c) => {
 
 const MasterView = ({ currentUser }) => {
   const navigate = useNavigate();
+  const isSuperAdmin = currentUser?.role === "super_admin";
   const [companies, setCompanies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [actionBanner, setActionBanner] = useState(null); // { type: 'success' | 'error', message }
   const [refreshStatus, setRefreshStatus] = useState({}); // { [gstin]: 'loading' | 'success' | 'error' }
+  const [gstr7RefreshStatus, setGstr7RefreshStatus] = useState({});
+  const [msmeRefreshStatus, setMsmeRefreshStatus] = useState({});
   const [searchTerm, setSearchTerm] = useState("");
   const [gstr7Filter, setGstr7Filter] = useState("all");
+  const [msmeFilter, setMsmeFilter] = useState("all");
   const [sortField, setSortField] = useState("gstLastUpdated"); // 'gstLastUpdated' | 'gstr7LastUpdated'
   const [sortDirection, setSortDirection] = useState("desc"); // 'asc' | 'desc'
   const [showRefreshPanel, setShowRefreshPanel] = useState(false);
+  const [refreshMode, setRefreshMode] = useState("gst"); // 'gst' | 'gstr7'
   const [selectedGstins, setSelectedGstins] = useState(new Set());
   const [isBulkRefreshing, setIsBulkRefreshing] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState({ done: 0, total: 0 });
   const [bulkRefreshResult, setBulkRefreshResult] = useState(null);
   const [selectedGst, setSelectedGst] = useState(null);
   const [thresholds, setThresholds] = useState({});
@@ -150,6 +165,7 @@ const MasterView = ({ currentUser }) => {
     const q = searchTerm.trim().toLowerCase();
     return sortedCompanies.filter((c) => {
       if (gstr7Filter !== "all" && getGstr7Category(c) !== gstr7Filter) return false;
+      if (msmeFilter !== "all" && !matchesMsmeFilter(c, msmeFilter)) return false;
       if (!q) return true;
       const pan = c.panNumber || (c.gstin ? c.gstin.substring(2, 12) : "");
       return (
@@ -157,14 +173,19 @@ const MasterView = ({ currentUser }) => {
         c.legalName?.toLowerCase().includes(q) ||
         c.gstin?.toLowerCase().includes(q) ||
         pan.toLowerCase().includes(q) ||
-        c.gstdNo?.toLowerCase().includes(q)
+        c.gstdNo?.toLowerCase().includes(q) ||
+        c.msme?.udyamNumber?.toLowerCase().includes(q) ||
+        c.msme?.enterpriseType?.toLowerCase().includes(q)
       );
     });
-  }, [sortedCompanies, searchTerm, gstr7Filter]);
+  }, [sortedCompanies, searchTerm, gstr7Filter, msmeFilter]);
 
   const allSelectableGstins = useMemo(
-    () => filteredCompanies.filter((c) => !c.apiError).map((c) => c.gstin),
-    [filteredCompanies]
+    () =>
+      filteredCompanies
+        .filter((c) => (refreshMode === "gstr7" ? Boolean(c.gstin) : !c.apiError))
+        .map((c) => c.gstin),
+    [filteredCompanies, refreshMode]
   );
   const allSelected =
     allSelectableGstins.length > 0 &&
@@ -184,18 +205,76 @@ const MasterView = ({ currentUser }) => {
     setSelectedGstins(checked ? new Set(allSelectableGstins) : new Set());
   };
 
+  const patchCompanyRow = (gstin, updater) => {
+    const clean = (gstin || "").trim().toUpperCase();
+    setCompanies((prev) =>
+      prev.map((row) => ((row.gstin || "").trim().toUpperCase() === clean ? updater(row) : row))
+    );
+  };
+
+  const triggerRowRefresh = async (gstin, setStatusMap, work, errorPrefix) => {
+    setStatusMap((prev) => ({ ...prev, [gstin]: "loading" }));
+    setActionBanner(null);
+    try {
+      await work();
+      setStatusMap((prev) => ({ ...prev, [gstin]: "success" }));
+    } catch (err) {
+      setStatusMap((prev) => ({ ...prev, [gstin]: "error" }));
+      setActionBanner({
+        type: "error",
+        message: `${errorPrefix} (${gstin}): ${err?.message || "Update failed"}`,
+      });
+    }
+    setTimeout(() => {
+      setStatusMap((prev) => {
+        const next = { ...prev };
+        delete next[gstin];
+        return next;
+      });
+    }, REFRESH_ICON_RESET_MS);
+  };
+
   const handleBulkRefresh = async () => {
     if (selectedGstins.size === 0) return;
+    const targets = [...selectedGstins];
     setIsBulkRefreshing(true);
     setBulkRefreshResult(null);
+    setActionBanner(null);
     try {
-      const result = await apiClient.refreshGstFromApi(
-        [...selectedGstins],
-        currentUser?.name
-      );
-      setBulkRefreshResult(result);
-      setSelectedGstins(new Set());
-      await fetchCompanies(true);
+      if (refreshMode === "gstr7") {
+        const actor = currentUser?.name || "Admin";
+        const resultMap = {};
+        let idx = 0;
+        setBulkProgress({ done: 0, total: targets.length });
+        const worker = async () => {
+          while (idx < targets.length) {
+            const cur = targets[idx++];
+            try {
+              const updated = await apiClient.refreshGstr7FromApi(cur, actor);
+              patchCompanyRow(cur, (row) => ({ ...row, ...updated, gstin: row.gstin }));
+              resultMap[cur] = updated?.gstdNo
+                ? `Updated (${updated.gstdNo})`
+                : updated?.tdsApplicable === false
+                  ? "Marked Not Registered (NA)"
+                  : "refreshed";
+            } catch (err) {
+              resultMap[cur] = `Error: ${err?.message || "GSTR-7 refresh failed"}`;
+            } finally {
+              setBulkProgress((prev) => ({ ...prev, done: prev.done + 1 }));
+            }
+          }
+        };
+        const concurrency = Math.min(3, targets.length);
+        await Promise.all(Array.from({ length: concurrency }, () => worker()));
+        setBulkRefreshResult(resultMap);
+        setSelectedGstins(new Set());
+        await fetchCompanies(true);
+      } else {
+        const result = await apiClient.refreshGstFromApi(targets, currentUser?.name);
+        setBulkRefreshResult(result);
+        setSelectedGstins(new Set());
+        await fetchCompanies(true);
+      }
     } catch (err) {
       setBulkRefreshResult({ error: err.message || "Refresh failed" });
     } finally {
@@ -203,22 +282,70 @@ const MasterView = ({ currentUser }) => {
     }
   };
 
-  const handleRefresh = async (gstin) => {
-    setRefreshStatus((prev) => ({ ...prev, [gstin]: "loading" }));
-    try {
-      await apiClient.refreshGstFromApi([gstin], currentUser?.name);
-      setRefreshStatus((prev) => ({ ...prev, [gstin]: "success" }));
-      await fetchCompanies(true);
-    } catch (err) {
-      setRefreshStatus((prev) => ({ ...prev, [gstin]: "error" }));
+  const handleRefresh = (gstin) =>
+    triggerRowRefresh(
+      gstin,
+      setRefreshStatus,
+      async () => {
+        await apiClient.refreshGstFromApi([gstin], currentUser?.name);
+        await fetchCompanies(true);
+      },
+      "GST refresh failed"
+    );
+
+  const handleRefreshGstr7 = (gstin) =>
+    triggerRowRefresh(
+      gstin,
+      setGstr7RefreshStatus,
+      async () => {
+        const updated = await apiClient.refreshGstr7FromApi(gstin, currentUser?.name || "Admin");
+        patchCompanyRow(gstin, (row) => ({ ...row, ...updated, gstin: row.gstin }));
+        await fetchCompanies(true);
+      },
+      "GSTR-7 update failed"
+    );
+
+  const handleRefreshMsme = (gstin, forceRefresh) =>
+    triggerRowRefresh(
+      gstin,
+      setMsmeRefreshStatus,
+      async () => {
+        const res = await apiClient.refreshMsmeByGstin(gstin, forceRefresh);
+        if (res?.source === "BLOCKED_LIMIT" || res?.source === "API_ERROR") {
+          throw new Error(res.message || "MSME lookup failed");
+        }
+        patchCompanyRow(gstin, (row) => ({ ...row, msme: res }));
+      },
+      "MSME lookup failed"
+    );
+
+  const getRefreshButtonAppearance = (status, idleTitle) => {
+    if (status === "loading") {
+      return {
+        icon: <Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} />,
+        color: "#2563eb",
+        title: "Updating...",
+      };
     }
-    setTimeout(() => {
-      setRefreshStatus((prev) => {
-        const next = { ...prev };
-        delete next[gstin];
-        return next;
-      });
-    }, REFRESH_ICON_RESET_MS);
+    if (status === "success") {
+      return {
+        icon: <CheckCircle2 size={14} />,
+        color: "var(--success-color)",
+        title: "Updated successfully",
+      };
+    }
+    if (status === "error") {
+      return {
+        icon: <XCircle size={14} />,
+        color: "#dc2626",
+        title: "Update failed",
+      };
+    }
+    return {
+      icon: <RefreshCw size={14} />,
+      color: "var(--text-light)",
+      title: idleTitle,
+    };
   };
 
   const handleTrash = async (gstin) => {
@@ -267,6 +394,23 @@ const MasterView = ({ currentUser }) => {
         </div>
       )}
 
+      {actionBanner && (
+        <div
+          className={`alert ${actionBanner.type === "error" ? "alert-danger" : "alert-success"}`}
+          style={{ marginBottom: "1rem", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.75rem" }}
+        >
+          <span>{actionBanner.message}</span>
+          <button
+            type="button"
+            className="ghost-btn"
+            onClick={() => setActionBanner(null)}
+            style={{ border: "none", background: "transparent", color: "inherit", fontWeight: 700, cursor: "pointer" }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <div
         style={{
           display: "flex",
@@ -291,7 +435,7 @@ const MasterView = ({ currentUser }) => {
             <input
               type="text"
               className="form-control"
-              placeholder="Search by name, GSTN, PAN or GSTR7 no..."
+              placeholder="Search by name, GSTN, PAN, GSTR7 or Udyam..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               style={{ paddingLeft: "2.5rem" }}
@@ -299,49 +443,150 @@ const MasterView = ({ currentUser }) => {
           </div>
         </div>
 
-        {currentUser?.role === "super_admin" && (
-          <button
-            className="btn btn-secondary"
-            onClick={() => {
-              if (!showRefreshPanel) {
-                setSelectedGstins(new Set());
-                setBulkRefreshResult(null);
-              }
-              setShowRefreshPanel((p) => !p);
-            }}
-            style={{
-              whiteSpace: "nowrap",
-              borderColor: showRefreshPanel ? "#2563eb" : "#3b82f6",
-              color: "#1d4ed8",
-              background: showRefreshPanel ? "#dbeafe" : "",
-            }}
-          >
-            <CloudDownload size={16} />{" "}
-            {showRefreshPanel ? "Cancel Refresh" : "Refresh from API"}
-          </button>
+        {isSuperAdmin && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                if (showRefreshPanel && refreshMode === "gst") {
+                  setShowRefreshPanel(false);
+                } else {
+                  setRefreshMode("gst");
+                  setSelectedGstins(new Set());
+                  setBulkRefreshResult(null);
+                  setShowRefreshPanel(true);
+                }
+              }}
+              style={{
+                whiteSpace: "nowrap",
+                borderColor: showRefreshPanel && refreshMode === "gst" ? "#2563eb" : "#3b82f6",
+                color: "#1d4ed8",
+                background: showRefreshPanel && refreshMode === "gst" ? "#dbeafe" : "",
+              }}
+            >
+              <CloudDownload size={16} />{" "}
+              {showRefreshPanel && refreshMode === "gst" ? "Cancel GST Refresh" : "Refresh from API"}
+            </button>
+
+            <button
+              className="btn btn-secondary"
+              onClick={() => {
+                if (showRefreshPanel && refreshMode === "gstr7") {
+                  setShowRefreshPanel(false);
+                } else {
+                  setRefreshMode("gstr7");
+                  setSelectedGstins(new Set());
+                  setBulkRefreshResult(null);
+                  setShowRefreshPanel(true);
+                }
+              }}
+              style={{
+                whiteSpace: "nowrap",
+                borderColor: showRefreshPanel && refreshMode === "gstr7" ? "#7c3aed" : "#a78bfa",
+                color: "#6d28d9",
+                background: showRefreshPanel && refreshMode === "gstr7" ? "#ede9fe" : "#f5f3ff",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+            >
+              <ShieldCheck size={16} />{" "}
+              {showRefreshPanel && refreshMode === "gstr7" ? "Cancel GSTR7 Update" : "Update GSTR7 from API"}
+            </button>
+          </div>
         )}
       </div>
 
-      <div className="view-toggle" style={{ marginBottom: "1rem", width: "fit-content", maxWidth: "100%", flexWrap: "wrap" }}>
-        {GSTR7_FILTER_OPTIONS.map((opt) => (
-          <button
-            key={opt.value}
-            className={`view-toggle-btn ${gstr7Filter === opt.value ? "active" : ""}`}
-            onClick={() => setGstr7Filter(opt.value)}
-            style={{ padding: "0.45rem 0.75rem", flex: "0 1 auto" }}
-          >
-            {opt.label}
-          </button>
-        ))}
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "0.75rem 1.25rem",
+          marginBottom: "1rem",
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+          <span style={{ fontSize: "0.7rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
+            GSTR7
+          </span>
+          <div className="view-toggle" style={{ width: "fit-content", maxWidth: "100%", flexWrap: "wrap" }}>
+            {GSTR7_FILTER_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                className={`view-toggle-btn ${gstr7Filter === opt.value ? "active" : ""}`}
+                onClick={() => setGstr7Filter(opt.value)}
+                style={{ padding: "0.45rem 0.75rem", flex: "0 1 auto" }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+          <span style={{ fontSize: "0.7rem", fontWeight: 800, color: "#64748b", letterSpacing: "0.5px" }}>
+            MSME
+          </span>
+          <div className="view-toggle" style={{ width: "fit-content", maxWidth: "100%", flexWrap: "wrap" }}>
+            {MSME_FILTER_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                className={`view-toggle-btn ${msmeFilter === opt.value ? "active" : ""}`}
+                onClick={() => setMsmeFilter(opt.value)}
+                style={{ padding: "0.45rem 0.75rem", flex: "0 1 auto" }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {(gstr7Filter !== "all" || msmeFilter !== "all" || searchTerm.trim()) && (
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
+            <span
+              style={{
+                fontSize: "0.75rem",
+                fontWeight: 600,
+                color: "#475569",
+                background: "#e2e8f0",
+                padding: "0.2rem 0.6rem",
+                borderRadius: "999px",
+              }}
+            >
+              {filteredCompanies.length} found
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm("");
+                setGstr7Filter("all");
+                setMsmeFilter("all");
+              }}
+              style={{
+                fontSize: "0.74rem",
+                fontWeight: 600,
+                color: "#ef4444",
+                background: "#fef2f2",
+                border: "1px solid #fecaca",
+                borderRadius: "6px",
+                padding: "0.22rem 0.55rem",
+                cursor: "pointer",
+              }}
+            >
+              Reset
+            </button>
+          </div>
+        )}
       </div>
 
-      {showRefreshPanel && currentUser?.role === "super_admin" && (
+      {showRefreshPanel && isSuperAdmin && (
         <div
           style={{
             marginBottom: "1rem",
             padding: "0.6rem 1rem",
-            border: "1px solid #93c5fd",
-            background: "#eff6ff",
+            border: `1px solid ${refreshMode === "gstr7" ? "#c4b5fd" : "#93c5fd"}`,
+            background: refreshMode === "gstr7" ? "#f5f3ff" : "#eff6ff",
             borderRadius: "8px",
             display: "flex",
             flexWrap: "wrap",
@@ -356,7 +601,7 @@ const MasterView = ({ currentUser }) => {
               gap: "0.4rem",
               cursor: "pointer",
               fontWeight: 600,
-              color: "#1e40af",
+              color: refreshMode === "gstr7" ? "#5b21b6" : "#1e40af",
               fontSize: "0.88rem",
               userSelect: "none",
             }}
@@ -371,13 +616,13 @@ const MasterView = ({ currentUser }) => {
               disabled={isBulkRefreshing}
               style={{ width: "16px", height: "16px", cursor: "pointer" }}
             />
-            Select All Non-Error
-            <span style={{ fontWeight: 400, color: "#3b82f6" }}>
+            {refreshMode === "gstr7" ? "Select All Filtered" : "Select All Non-Error"}
+            <span style={{ fontWeight: 400, color: refreshMode === "gstr7" ? "#7c3aed" : "#3b82f6" }}>
               ({allSelectableGstins.length})
             </span>
           </label>
 
-          <span style={{ color: "#1e40af", fontSize: "0.85rem" }}>
+          <span style={{ color: refreshMode === "gstr7" ? "#5b21b6" : "#1e40af", fontSize: "0.85rem" }}>
             <strong>{selectedGstins.size}</strong> selected
           </span>
 
@@ -386,8 +631,8 @@ const MasterView = ({ currentUser }) => {
             onClick={handleBulkRefresh}
             disabled={isBulkRefreshing || selectedGstins.size === 0}
             style={{
-              background: "#2563eb",
-              borderColor: "#2563eb",
+              background: refreshMode === "gstr7" ? "#7c3aed" : "#2563eb",
+              borderColor: refreshMode === "gstr7" ? "#7c3aed" : "#2563eb",
               padding: "0.35rem 0.9rem",
               fontSize: "0.85rem",
             }}
@@ -395,18 +640,23 @@ const MasterView = ({ currentUser }) => {
             {isBulkRefreshing ? (
               <>
                 <span className="spinner" style={{ width: "13px", height: "13px" }} />{" "}
-                Refreshing...
+                {refreshMode === "gstr7"
+                  ? `Updating GSTR7 (${bulkProgress.done}/${bulkProgress.total})...`
+                  : "Refreshing..."}
               </>
             ) : (
               <>
-                <CloudDownload size={14} /> Refresh{" "}
+                {refreshMode === "gstr7" ? <ShieldCheck size={14} /> : <CloudDownload size={14} />}{" "}
+                {refreshMode === "gstr7" ? "Update GSTR7 " : "Refresh "}
                 {selectedGstins.size > 0 ? `${selectedGstins.size} Selected` : ""}
               </>
             )}
           </button>
 
-          <span style={{ fontSize: "0.75rem", color: "#3b82f6", fontStyle: "italic" }}>
-            Check rows below to select · Error GSTINs are disabled
+          <span style={{ fontSize: "0.75rem", color: refreshMode === "gstr7" ? "#7c3aed" : "#3b82f6", fontStyle: "italic" }}>
+            {refreshMode === "gstr7"
+              ? "Check rows below to fetch/update GSTR-7 via RPACPC API (bv012/bv010)"
+              : "Check rows below to select · Error GSTINs are disabled"}
           </span>
 
           {bulkRefreshResult && (
@@ -424,27 +674,30 @@ const MasterView = ({ currentUser }) => {
               ) : (
                 <table style={{ width: "100%", borderCollapse: "collapse" }}>
                   <thead>
-                    <tr style={{ background: "#dbeafe" }}>
+                    <tr style={{ background: refreshMode === "gstr7" ? "#ede9fe" : "#dbeafe" }}>
                       <th style={{ padding: "0.25rem 0.5rem", textAlign: "left" }}>GSTIN</th>
                       <th style={{ padding: "0.25rem 0.5rem", textAlign: "left" }}>Result</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {Object.entries(bulkRefreshResult).map(([gstin, result]) => (
-                      <tr key={gstin} style={{ borderBottom: "1px solid #bfdbfe" }}>
-                        <td style={{ padding: "0.2rem 0.5rem", fontFamily: "monospace" }}>
-                          {gstin}
-                        </td>
-                        <td
-                          style={{
-                            padding: "0.2rem 0.5rem",
-                            color: result === "refreshed" ? "#16a34a" : "#dc2626",
-                          }}
-                        >
-                          {result}
-                        </td>
-                      </tr>
-                    ))}
+                    {Object.entries(bulkRefreshResult).map(([gstin, result]) => {
+                      const isOk = result === "refreshed" || String(result).startsWith("Updated") || String(result).startsWith("Marked");
+                      return (
+                        <tr key={gstin} style={{ borderBottom: "1px solid #bfdbfe" }}>
+                          <td style={{ padding: "0.2rem 0.5rem", fontFamily: "monospace" }}>
+                            {gstin}
+                          </td>
+                          <td
+                            style={{
+                              padding: "0.2rem 0.5rem",
+                              color: isOk ? "#16a34a" : "#dc2626",
+                            }}
+                          >
+                            {result}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               )}
@@ -464,7 +717,7 @@ const MasterView = ({ currentUser }) => {
           className="gst-table-wrapper card"
           style={{ padding: 0, overflowX: "auto" }}
         >
-          <table className="gst-table" style={{ minWidth: "900px" }}>
+          <table className="gst-table" style={{ minWidth: "1040px" }}>
             <thead>
               <tr>
                 {showRefreshPanel && (
@@ -475,6 +728,7 @@ const MasterView = ({ currentUser }) => {
                 <th>GSTN</th>
                 <th>PAN</th>
                 <th>GSTR7 No</th>
+                <th>MSME Status</th>
                 <th
                   onClick={() => handleSort("gstLastUpdated")}
                   style={{ cursor: "pointer", userSelect: "none", whiteSpace: "nowrap" }}
@@ -508,7 +762,7 @@ const MasterView = ({ currentUser }) => {
             <tbody>
               {filteredCompanies.length === 0 ? (
                 <tr>
-                  <td colSpan={showRefreshPanel ? 8 : 7} style={{ textAlign: "center", padding: "2rem" }}>
+                  <td colSpan={showRefreshPanel ? 9 : 8} style={{ textAlign: "center", padding: "2rem" }}>
                     {searchTerm ? "No matching companies found." : "No companies found."}
                   </td>
                 </tr>
@@ -516,24 +770,21 @@ const MasterView = ({ currentUser }) => {
                 filteredCompanies.map((c, index) => {
                   const pan = c.panNumber || (c.gstin ? c.gstin.substring(2, 12) : "N/A");
                   const status = refreshStatus[c.gstin];
+                  const gstr7RowStatus = gstr7RefreshStatus[c.gstin];
+                  const msmeRowStatus = msmeRefreshStatus[c.gstin];
                   const gstr7 = getGstr7Display(c).gstr7;
                   const gstr7HasValue = getGstr7Category(c) === "others";
+                  const msmeMeta = getMsmeDisplayMeta(c);
 
-                  let refreshIcon = <RefreshCw size={14} />;
-                  let refreshColor = "var(--text-light)";
-                  let refreshTitle = "Refresh from API";
-                  if (status === "loading") {
-                    refreshIcon = <Loader2 size={14} style={{ animation: "spin 1s linear infinite" }} />;
-                    refreshTitle = "Refreshing...";
-                  } else if (status === "success") {
-                    refreshIcon = <CheckCircle2 size={14} />;
-                    refreshColor = "var(--success-color)";
-                    refreshTitle = "Refresh successful";
-                  } else if (status === "error") {
-                    refreshIcon = <XCircle size={14} />;
-                    refreshColor = "#dc2626";
-                    refreshTitle = "Refresh failed";
-                  }
+                  const gstRefreshUi = getRefreshButtonAppearance(status, "Refresh GST from API");
+                  const gstr7RefreshUi = getRefreshButtonAppearance(gstr7RowStatus, "Update GSTR-7 via RPACPC API");
+                  const msmeRefreshUi = getRefreshButtonAppearance(
+                    msmeRowStatus,
+                    msmeMeta.category === "not_updated" ? "Check MSME status from API" : "Refresh MSME status from API"
+                  );
+
+                  const isRowCheckboxDisabled =
+                    refreshMode === "gstr7" ? isBulkRefreshing : (!!c.apiError || isBulkRefreshing);
 
                   return (
                     <tr
@@ -541,7 +792,7 @@ const MasterView = ({ currentUser }) => {
                       className="gst-table-row"
                       style={
                         showRefreshPanel && selectedGstins.has(c.gstin)
-                          ? { background: "#eff6ff" }
+                          ? { background: refreshMode === "gstr7" ? "#f5f3ff" : "#eff6ff" }
                           : {}
                       }
                     >
@@ -551,13 +802,13 @@ const MasterView = ({ currentUser }) => {
                             type="checkbox"
                             checked={selectedGstins.has(c.gstin)}
                             onChange={() => handleToggleGstin(c.gstin)}
-                            disabled={!!c.apiError || isBulkRefreshing}
-                            title={c.apiError ? "API error — select manually" : ""}
+                            disabled={isRowCheckboxDisabled}
+                            title={refreshMode === "gst" && c.apiError ? "API error — select manually" : ""}
                             style={{
                               width: "15px",
                               height: "15px",
-                              cursor: c.apiError ? "not-allowed" : "pointer",
-                              opacity: c.apiError ? 0.4 : 1,
+                              cursor: isRowCheckboxDisabled ? "not-allowed" : "pointer",
+                              opacity: isRowCheckboxDisabled ? 0.4 : 1,
                             }}
                           />
                         </td>
@@ -600,18 +851,18 @@ const MasterView = ({ currentUser }) => {
                             className="ghost-btn"
                             onClick={() => handleRefresh(c.gstin)}
                             disabled={!!status}
-                            title={refreshTitle}
+                            title={gstRefreshUi.title}
                             style={{
                               padding: "0.2rem",
                               border: "none",
                               background: "transparent",
-                              color: refreshColor,
+                              color: gstRefreshUi.color,
                               display: "inline-flex",
                             }}
                           >
-                            {refreshIcon}
+                            {gstRefreshUi.icon}
                           </button>
-                          {currentUser?.role === 'super_admin' && (
+                          {isSuperAdmin && (
                             <button
                               className="ghost-btn"
                               onClick={() => handleTrash(c.gstin)}
@@ -670,6 +921,7 @@ const MasterView = ({ currentUser }) => {
                               color: gstr7.color,
                               border: `1px solid ${gstr7.border}`,
                             }}
+                            title="Click to open manual GSTR-7 entry"
                           >
                             {gstr7.text}
                           </span>
@@ -690,6 +942,73 @@ const MasterView = ({ currentUser }) => {
                               }}
                             >
                               {copiedValue === gstr7.text ? <Check size={14} /> : <Copy size={14} />}
+                            </button>
+                          )}
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              className="ghost-btn"
+                              onClick={() => handleRefreshGstr7(c.gstin)}
+                              disabled={!!gstr7RowStatus}
+                              title={gstr7RefreshUi.title}
+                              style={{
+                                padding: "0.2rem",
+                                border: "none",
+                                background: "transparent",
+                                color: gstr7RowStatus ? gstr7RefreshUi.color : "#6d28d9",
+                                display: "inline-flex",
+                                cursor: gstr7RowStatus ? "wait" : "pointer",
+                              }}
+                            >
+                              {gstr7RefreshUi.icon}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td style={{ whiteSpace: "nowrap" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                          <span
+                            title={
+                              msmeMeta.udyamNumber
+                                ? `Udyam: ${msmeMeta.udyamNumber}${msmeMeta.enterpriseType ? ` • Category: ${msmeMeta.enterpriseType}` : ""}`
+                                : `MSME Status: ${msmeMeta.text}`
+                            }
+                            style={{
+                              display: "inline-block",
+                              padding: "0.15rem 0.5rem",
+                              borderRadius: "4px",
+                              fontSize: "0.75rem",
+                              fontWeight: 600,
+                              whiteSpace: "nowrap",
+                              background: msmeMeta.bg,
+                              color: msmeMeta.color,
+                              border: `1px solid ${msmeMeta.border}`,
+                            }}
+                          >
+                            {msmeMeta.text}
+                          </span>
+                          {msmeMeta.enterpriseType && (
+                            <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#475569" }}>
+                              {msmeMeta.enterpriseType}
+                            </span>
+                          )}
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              className="ghost-btn"
+                              onClick={() => handleRefreshMsme(c.gstin, msmeMeta.category !== "not_updated")}
+                              disabled={!!msmeRowStatus}
+                              title={msmeRefreshUi.title}
+                              style={{
+                                padding: "0.2rem",
+                                border: "none",
+                                background: "transparent",
+                                color: msmeRefreshUi.color,
+                                display: "inline-flex",
+                                cursor: msmeRowStatus ? "wait" : "pointer",
+                              }}
+                            >
+                              {msmeRefreshUi.icon}
                             </button>
                           )}
                         </div>
