@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { formatCoreActivity } from './coreActivityHelper';
 import {
   Document,
   Packer,
@@ -547,7 +548,7 @@ export const exportReportToPdf = async ({
   ];
 
   const tableBody = vendors.map((v, idx) => {
-    const isTrader = (v.coreActivity || '').toLowerCase().includes('trader');
+    const isTrader = (v.rawCoreActivity || v.coreActivity || '').toLowerCase().includes('trader');
     const isPropOrPartner = ['proprietorship', 'partnership', 'huf', 'hindu undivided family'].some(t =>
       (v.gstType || '').toLowerCase().includes(t)
     );
@@ -589,7 +590,7 @@ export const exportReportToPdf = async ({
       gstr3bDisplay,
       gstr7Display,
       v.aadhaarValidation || 'N/A',
-      v.coreActivity || 'Manufacturer',
+      formatCoreActivity(v.coreActivity, { fallback: 'Manufacturer' }),
       v.aggregateTurnover || 'N/A',
       v.grcScore ?? 'N/A'
     ];
@@ -1298,7 +1299,7 @@ export const exportReportToDocx = async ({
 
   // Table Data Rows
   const dataRows = vendors.map((v, idx) => {
-    const isTrader = (v.coreActivity || '').toLowerCase().includes('trader');
+    const isTrader = (v.rawCoreActivity || v.coreActivity || '').toLowerCase().includes('trader');
     const isPropOrPartner = ['proprietorship', 'partnership', 'huf', 'hindu undivided family'].some(t =>
       (v.gstType || '').toLowerCase().includes(t)
     );
@@ -1431,7 +1432,7 @@ export const exportReportToDocx = async ({
           verticalAlign: VerticalAlign.CENTER,
           margins: cellMargins,
           shading: rowBg ? { fill: rowBg, type: ShadingType.CLEAR } : undefined,
-          children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: v.coreActivity || 'Manufacturer', size: 17, color: rowTextColor })] })]
+          children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: formatCoreActivity(v.coreActivity, { fallback: 'Manufacturer' }), size: 17, color: rowTextColor })] })]
         }),
         new TableCell({
           verticalAlign: VerticalAlign.CENTER,

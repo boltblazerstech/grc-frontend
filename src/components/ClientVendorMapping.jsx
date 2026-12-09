@@ -12,6 +12,7 @@ import * as XLSX from 'xlsx';
 import ExcelJS from 'exceljs';
 import { apiClient } from '../api/apiClient';
 import { getGstr7Display, getGstr7RegNumberText } from '../utils/gstr7Display';
+import { formatCoreActivity } from '../utils/coreActivityHelper';
 import {
   summarizeDirectUpdatePlan,
   syncDelayedMonthsStore,
@@ -2575,7 +2576,7 @@ export default function ClientVendorMapping({ currentUser }) {
           '', // Populated with richText below
           gstr7RegNo ? '' : gstr7StatusText,
           v.aadhaarValidation || 'N/A',
-          v.coreActivity || 'Manufacturer',
+          formatCoreActivity(v.coreActivity, { fallback: 'Manufacturer' }),
           v.aggregateTurnover || 'N/A',
           v.grcScore ?? 'N/A'
         ];
@@ -2772,7 +2773,8 @@ export default function ClientVendorMapping({ currentUser }) {
         gstr7RegNo: getGstr7RegNumberText(v),
         gstr7Text: gstr7Info?.status?.text || 'N/A',
         aadhaarValidation: v.aadhaarValidation || 'N/A',
-        coreActivity: v.coreActivity || 'Manufacturer',
+        rawCoreActivity: v.coreActivity || '',
+        coreActivity: formatCoreActivity(v.coreActivity, { fallback: 'Manufacturer' }),
         aggregateTurnover: v.aggregateTurnover || 'N/A',
         isLowTurnover,
         grcScore: v.grcScore
@@ -6499,8 +6501,17 @@ export default function ClientVendorMapping({ currentUser }) {
                       </td>
 
                       {/* Core Activity */}
-                      <td style={{ textAlign: 'center', color: isEntireRowRed ? '#ffffff' : '#475569', fontSize: '0.82rem' }}>
-                        {vendor.coreActivity || 'Manufacturer'}
+                      <td
+                        style={{
+                          textAlign: 'center',
+                          color: isEntireRowRed ? '#ffffff' : '#475569',
+                          fontSize: '0.82rem',
+                          maxWidth: '220px',
+                          lineHeight: 1.35,
+                        }}
+                        title={vendor.coreActivity || 'Manufacturer'}
+                      >
+                        {formatCoreActivity(vendor.coreActivity, { fallback: 'Manufacturer' })}
                       </td>
 
                       {/* Turn over */}

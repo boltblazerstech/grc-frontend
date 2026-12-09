@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { getGstr7Display } from '../utils/gstr7Display';
 import { getMsmeFilterStatus } from '../utils/msmeFilterHelper';
+import { formatCoreActivity } from '../utils/coreActivityHelper';
 import {
     getRolling12Months,
     resolveReturnHistory,
@@ -177,10 +178,17 @@ const getGstr7RelevantPeriods = () => {
     return periods.reverse();
 };
 
-const ProfileRow = ({ label, value, isLast = false }) => (
-    <div style={{ padding: '0.5rem 0', borderBottom: isLast ? 'none' : '1px solid #f1f5f9' }}>
+const ProfileRow = ({ label, value, isLast = false, singleLine = false, valueTitle }) => (
+    <div style={{ padding: '0.5rem 0', borderBottom: isLast ? 'none' : '1px solid #f1f5f9', minWidth: 0 }}>
         <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 500, marginBottom: '0.15rem' }}>{label}</div>
-        <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#111827', lineHeight: 1.35, wordBreak: 'break-word' }}>{value}</div>
+        <div
+            title={valueTitle}
+            style={singleLine
+                ? { fontSize: '0.86rem', fontWeight: 700, color: '#111827', lineHeight: 1.35, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
+                : { fontSize: '0.86rem', fontWeight: 700, color: '#111827', lineHeight: 1.35, wordBreak: 'break-word' }}
+        >
+            {value}
+        </div>
     </div>
 );
 
@@ -1099,7 +1107,13 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                     <ProfileRow label="GST type" value={formatGstType(gst.gstType)} />
                     <ProfileRow label="Aggregate turnover" value={formatTurnover(gst.aggregateTurnover)} />
                     <ProfileRow label="Aadhaar verification status" value={gst.aadhaarValidation || 'N/A'} />
-                    <ProfileRow label="Core activity" value={gst.coreActivity || 'N/A'} isLast />
+                    <ProfileRow
+                        label="Core activity"
+                        value={formatCoreActivity(gst.coreActivity, { fallback: 'N/A' })}
+                        valueTitle={gst.coreActivity || 'N/A'}
+                        singleLine
+                        isLast
+                    />
                 </div>
 
                 {/* Column 2: GST COMPLIANCE (Green Highlight Panel) */}
