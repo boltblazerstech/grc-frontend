@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, Save, RefreshCw, AlertCircle, RotateCcw } from 'lucide-react';
+import { X, Save, RefreshCw, AlertCircle, RotateCcw, Activity, Sliders, ExternalLink } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { apiClient } from '../api/apiClient';
+import ApiHitLogsPanel from './ApiHitLogsPanel';
 
 // Group the flat config list into logical sections for display
 const SECTIONS = [
@@ -89,6 +91,8 @@ const COLOR_SECTION = {
 };
 
 const SettingsModal = ({ onClose, onRecalculateAll, isRecalculating }) => {
+    const navigate = useNavigate();
+    const [activeTab, setActiveTab]   = useState('rules'); // 'rules' | 'api-logs'
     const [configMap, setConfigMap]   = useState({});
     const [editMap, setEditMap]       = useState({});
     const [loading, setLoading]       = useState(true);
@@ -166,130 +170,187 @@ const SettingsModal = ({ onClose, onRecalculateAll, isRecalculating }) => {
 
     return (
         <div className="modal-overlay" onClick={onClose}>
-            <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '680px', maxHeight: '90vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+            <div
+                className="modal-content"
+                onClick={e => e.stopPropagation()}
+                style={{
+                    maxWidth: activeTab === 'api-logs' ? '980px' : '680px',
+                    width: '95vw',
+                    maxHeight: '90vh',
+                    overflow: 'hidden',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    transition: 'max-width 0.2s ease',
+                }}
+            >
                 {/* Header */}
-                <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
+                <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0, gap: '0.75rem', flexWrap: 'wrap' }}>
                     <div>
-                        <h2>⚙ Rule Settings</h2>
+                        <h2>⚙ Settings</h2>
                         <div style={{ fontSize: '0.8rem', color: 'var(--text-light)', marginTop: '2px' }}>
-                            Total max score: <strong style={{ color: totalMax === 100 ? 'var(--success-color, #22c55e)' : 'var(--warning-color)' }}>{totalMax}</strong> / 100
+                            {activeTab === 'rules' ? (
+                                <>Total max score: <strong style={{ color: totalMax === 100 ? 'var(--success-color, #22c55e)' : 'var(--warning-color)' }}>{totalMax}</strong> / 100</>
+                            ) : (
+                                <>Day-wise hit tracker for MSME Update, GST to Company &amp; PAN to GST APIs</>
+                            )}
                         </div>
                     </div>
-                    <button className="close-btn" onClick={onClose}><X size={24} /></button>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <div style={{ display: 'inline-flex', background: 'rgba(15, 23, 42, 0.06)', padding: '3px', borderRadius: '8px', gap: '4px' }}>
+                            <button
+                                type="button"
+                                className={`btn ${activeTab === 'rules' ? 'btn-primary' : 'btn-secondary'}`}
+                                onClick={() => setActiveTab('rules')}
+                                style={{ padding: '0.32rem 0.7rem', fontSize: '0.8rem', gap: '0.35rem', border: 'none' }}
+                            >
+                                <Sliders size={14} /> Rule Settings
+                            </button>
+                            <button
+                                type="button"
+                                className={`btn ${activeTab === 'api-logs' ? 'btn-primary' : 'btn-secondary'}`}
+                                onClick={() => setActiveTab('api-logs')}
+                                style={{ padding: '0.32rem 0.7rem', fontSize: '0.8rem', gap: '0.35rem', border: 'none' }}
+                            >
+                                <Activity size={14} /> API Hit Logs
+                            </button>
+                        </div>
+
+                        {activeTab === 'api-logs' && (
+                            <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => { onClose(); navigate('/admin/api-logs'); }}
+                                title="Open Daily API Hit Logs in Full Page"
+                                style={{ padding: '0.32rem 0.65rem', fontSize: '0.78rem', gap: '0.3rem' }}
+                            >
+                                <ExternalLink size={13} /> Full Page
+                            </button>
+                        )}
+                        <button className="close-btn" onClick={onClose}><X size={24} /></button>
+                    </div>
                 </div>
 
                 {/* Body */}
                 <div className="modal-body" style={{ overflowY: 'auto', flex: 1 }}>
-                    {error && (
-                        <div style={{ color: 'var(--danger-color)', marginBottom: '1rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                            <AlertCircle size={16} /> {error}
-                        </div>
-                    )}
-                    {success && (
-                        <div style={{ color: '#22c55e', marginBottom: '1rem', background: 'rgba(34,197,94,0.1)', padding: '0.6rem 1rem', borderRadius: '6px', fontSize: '0.9rem' }}>
-                            ✓ {success}
-                        </div>
-                    )}
-
-                    {loading ? (
-                        <div style={{ display: 'flex', justifyContent: 'center', padding: '3rem' }}>
-                            <span className="spinner" style={{ width: '32px', height: '32px', borderWidth: '3px' }} />
-                        </div>
+                    {activeTab === 'api-logs' ? (
+                        <ApiHitLogsPanel />
                     ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
-                            {/* Rules Group */}
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid var(--primary-color)', paddingBottom: '0.5rem' }}>
-                                    <h3 style={{ fontSize: '1.1rem', margin: 0, color: 'var(--primary-color)' }}>Factor Multipliers</h3>
-                                    <button 
-                                        className="btn btn-primary" 
-                                        onClick={() => handleSave(SECTIONS.flatMap(s => s.keys.map(k => k.key)))}
-                                        disabled={savingRules}
-                                        style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}
-                                    >
-                                        {savingRules ? <span className="spinner" style={{ width: '14px', height: '14px' }} /> : <><Save size={14} /> Update Rule Settings</>}
-                                    </button>
+                        <>
+                            {error && (
+                                <div style={{ color: 'var(--danger-color)', marginBottom: '1rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                                    <AlertCircle size={16} /> {error}
                                 </div>
-                                {SECTIONS.map(section => (
-                                    <div key={section.title} className="card" style={{ padding: '1rem' }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
-                                            <h4 style={{ margin: 0, fontSize: '0.95rem' }}>{section.title}</h4>
-                                            <span style={{ fontSize: '0.8rem', color: 'var(--text-light)' }}>
-                                                Max Points: <strong>{editMap[section.max] ?? '—'}</strong>
-                                            </span>
+                            )}
+                            {success && (
+                                <div style={{ color: '#22c55e', marginBottom: '1rem', background: 'rgba(34,197,94,0.1)', padding: '0.6rem 1rem', borderRadius: '6px', fontSize: '0.9rem' }}>
+                                    ✓ {success}
+                                </div>
+                            )}
+
+                            {loading ? (
+                                <div style={{ display: 'flex', justifyContent: 'center', padding: '3rem' }}>
+                                    <span className="spinner" style={{ width: '32px', height: '32px', borderWidth: '3px' }} />
+                                </div>
+                            ) : (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+                                    {/* Rules Group */}
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid var(--primary-color)', paddingBottom: '0.5rem' }}>
+                                            <h3 style={{ fontSize: '1.1rem', margin: 0, color: 'var(--primary-color)' }}>Factor Multipliers</h3>
+                                            <button 
+                                                className="btn btn-primary" 
+                                                onClick={() => handleSave(SECTIONS.flatMap(s => s.keys.map(k => k.key)))}
+                                                disabled={savingRules}
+                                                style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}
+                                            >
+                                                {savingRules ? <span className="spinner" style={{ width: '14px', height: '14px' }} /> : <><Save size={14} /> Update Rule Settings</>}
+                                            </button>
                                         </div>
-                                        <div className="responsive-grid-2" style={{ gap: '0.6rem' }}>
-                                            {section.keys.map(({ key, label, hint }) => (
+                                        {SECTIONS.map(section => (
+                                            <div key={section.title} className="card" style={{ padding: '1rem' }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
+                                                    <h4 style={{ margin: 0, fontSize: '0.95rem' }}>{section.title}</h4>
+                                                    <span style={{ fontSize: '0.8rem', color: 'var(--text-light)' }}>
+                                                        Max Points: <strong>{editMap[section.max] ?? '—'}</strong>
+                                                    </span>
+                                                </div>
+                                                <div className="responsive-grid-2" style={{ gap: '0.6rem' }}>
+                                                    {section.keys.map(({ key, label, hint }) => (
+                                                        <div key={key} className="input-group" style={{ margin: 0 }}>
+                                                            <label style={{ fontSize: '0.8rem', marginBottom: '2px' }}>
+                                                                {label}
+                                                                {hint && <span style={{ color: 'var(--text-light)', marginLeft: '4px' }}>({hint})</span>}
+                                                            </label>
+                                                            <input
+                                                                type="number"
+                                                                step="0.01"
+                                                                min="0"
+                                                                className="form-control"
+                                                                style={{ padding: '0.3rem 0.5rem', fontSize: '0.9rem' }}
+                                                                value={editMap[key] ?? ''}
+                                                                onChange={e => handleChange(key, e.target.value)}
+                                                            />
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+
+                                    {/* Color Group */}
+                                    <div className="card" style={{ padding: '1.25rem', border: '1px solid var(--primary-color)', backgroundColor: 'rgba(37, 150, 190, 0.03)' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem', borderBottom: '2px solid var(--primary-color)', paddingBottom: '0.5rem' }}>
+                                            <h3 style={{ fontSize: '1.1rem', margin: 0, color: 'var(--primary-color)' }}>Dashboard Color Thresholds</h3>
+                                            <button 
+                                                className="btn btn-primary" 
+                                                onClick={() => handleSave(COLOR_SECTION.keys.map(k => k.key))}
+                                                disabled={savingColors}
+                                                style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}
+                                            >
+                                                {savingColors ? <span className="spinner" style={{ width: '14px', height: '14px' }} /> : <><Save size={14} /> Update color settings</>}
+                                            </button>
+                                        </div>
+                                        <div className="responsive-grid-2" style={{ gap: '1rem' }}>
+                                            {COLOR_SECTION.keys.map(({ key, label, hint }) => (
                                                 <div key={key} className="input-group" style={{ margin: 0 }}>
-                                                    <label style={{ fontSize: '0.8rem', marginBottom: '2px' }}>
-                                                        {label}
-                                                        {hint && <span style={{ color: 'var(--text-light)', marginLeft: '4px' }}>({hint})</span>}
-                                                    </label>
+                                                    <label style={{ fontSize: '0.85rem', fontWeight: 500 }}>{label}</label>
                                                     <input
                                                         type="number"
-                                                        step="0.01"
-                                                        min="0"
                                                         className="form-control"
-                                                        style={{ padding: '0.3rem 0.5rem', fontSize: '0.9rem' }}
                                                         value={editMap[key] ?? ''}
                                                         onChange={e => handleChange(key, e.target.value)}
                                                     />
+                                                    <small style={{ color: 'var(--text-light)' }}>{hint}</small>
                                                 </div>
                                             ))}
                                         </div>
                                     </div>
-                                ))}
-                            </div>
-
-                            {/* Color Group */}
-                            <div className="card" style={{ padding: '1.25rem', border: '1px solid var(--primary-color)', backgroundColor: 'rgba(37, 150, 190, 0.03)' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '1rem', borderBottom: '2px solid var(--primary-color)', paddingBottom: '0.5rem' }}>
-                                    <h3 style={{ fontSize: '1.1rem', margin: 0, color: 'var(--primary-color)' }}>Dashboard Color Thresholds</h3>
-                                    <button 
-                                        className="btn btn-primary" 
-                                        onClick={() => handleSave(COLOR_SECTION.keys.map(k => k.key))}
-                                        disabled={savingColors}
-                                        style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}
-                                    >
-                                        {savingColors ? <span className="spinner" style={{ width: '14px', height: '14px' }} /> : <><Save size={14} /> Update color settings</>}
-                                    </button>
                                 </div>
-                                <div className="responsive-grid-2" style={{ gap: '1rem' }}>
-                                    {COLOR_SECTION.keys.map(({ key, label, hint }) => (
-                                        <div key={key} className="input-group" style={{ margin: 0 }}>
-                                            <label style={{ fontSize: '0.85rem', fontWeight: 500 }}>{label}</label>
-                                            <input
-                                                type="number"
-                                                className="form-control"
-                                                value={editMap[key] ?? ''}
-                                                onChange={e => handleChange(key, e.target.value)}
-                                            />
-                                            <small style={{ color: 'var(--text-light)' }}>{hint}</small>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        </div>
+                            )}
+                        </>
                     )}
                 </div>
 
                 {/* Footer */}
-                <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'space-between', padding: '1rem 1.5rem', borderTop: '1px solid var(--border-color)', flexShrink: 0, flexWrap: 'wrap' }}>
-                    <button
-                        className="btn btn-primary"
-                        onClick={() => { onRecalculateAll(); }}
-                        disabled={isRecalculating || savingRules || savingColors}
-                        title="Recalculate all GRC scores using current rule settings"
-                        style={{ gap: '0.4rem' }}
-                    >
-                        {isRecalculating ? <><span className="spinner" style={{ width: '14px', height: '14px' }} /> Recalculating...</> : <><RefreshCw size={15} /> Recalculate All</>}
-                    </button>
-                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                        <button className="btn btn-secondary" onClick={handleReset} disabled={savingRules || savingColors}>
-                            <RotateCcw size={15} /> Reset All
+                {activeTab === 'rules' && (
+                    <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'space-between', padding: '1rem 1.5rem', borderTop: '1px solid var(--border-color)', flexShrink: 0, flexWrap: 'wrap' }}>
+                        <button
+                            className="btn btn-primary"
+                            onClick={() => { onRecalculateAll(); }}
+                            disabled={isRecalculating || savingRules || savingColors}
+                            title="Recalculate all GRC scores using current rule settings"
+                            style={{ gap: '0.4rem' }}
+                        >
+                            {isRecalculating ? <><span className="spinner" style={{ width: '14px', height: '14px' }} /> Recalculating...</> : <><RefreshCw size={15} /> Recalculate All</>}
                         </button>
+                        <div style={{ display: 'flex', gap: '0.5rem' }}>
+                            <button className="btn btn-secondary" onClick={handleReset} disabled={savingRules || savingColors}>
+                                <RotateCcw size={15} /> Reset All
+                            </button>
+                        </div>
                     </div>
-                </div>
+                )}
             </div>
         </div>
     );

@@ -5,6 +5,7 @@ const API_BASE_URL = `${_BACKEND}/api/grc`;
 const API_USER_URL = `${_BACKEND}/api/users`;
 const API_CLIENTS_URL = `${_BACKEND}/api/admin/clients`;
 const API_INVOICE_URL = `${_BACKEND}/api/admin/invoices`;
+const API_HITS_URL = `${_BACKEND}/api/admin/api-hits`;
 
 let _cachedDetails = null;
 
@@ -675,6 +676,27 @@ export const apiClient = {
         return data;
     },
 
+    getMsmeCertificatePdfUrl(gstin) {
+        const cleanGstin = String(gstin || '').trim().toUpperCase();
+        return cleanGstin ? `${_BACKEND}/api/v1/msme/${encodeURIComponent(cleanGstin)}/certificate-pdf` : null;
+    },
+
+    async fetchMsmeCertificatePdfBlob(gstin) {
+        const cleanGstin = String(gstin || '').trim().toUpperCase();
+        if (!cleanGstin) return null;
+        const response = await fetch(`${_BACKEND}/api/v1/msme/${encodeURIComponent(cleanGstin)}/certificate-pdf`, {
+            method: 'GET'
+        });
+        if (response.status === 404) {
+            return null;
+        }
+        if (!response.ok) {
+            const data = await response.json().catch(() => null);
+            throw new Error(data?.message || 'Failed to download MSME certificate PDF');
+        }
+        return await response.blob();
+    },
+
     // ── Client-Vendor Mapping Endpoints (Part 2) ─────────────────────────────
 
     async getClients() {
@@ -935,14 +957,14 @@ export const apiClient = {
         return { success: true };
     },
 
-    async getClientVendors(clientId) {
-        const response = await fetch(`${API_CLIENTS_URL}/${clientId}/vendors`);
+    async getClientVendors(clientId, options = {}) {
+        const response = await fetch(`${API_CLIENTS_URL}/${clientId}/vendors`, options);
         if (!response.ok) throw new Error('Failed to fetch mapped vendors');
         return response.json();
     },
 
-    async getAllMappedVendors() {
-        const response = await fetch(`${API_CLIENTS_URL}/all-vendors`);
+    async getAllMappedVendors(options = {}) {
+        const response = await fetch(`${API_CLIENTS_URL}/all-vendors`, options);
         if (!response.ok) throw new Error('Failed to fetch all mapped vendors');
         return response.json();
     },
@@ -1258,5 +1280,31 @@ export const apiClient = {
         } catch {
             return [];
         }
+    },
+
+    async getDailyApiHitStats({ days = 30, fromDate = '', toDate = '', apiType = '', recentLimit = 50 } = {}) {
+        const params = new URLSearchParams();
+        if (days) params.set('days', String(days));
+        if (fromDate) params.set('fromDate', fromDate);
+        if (toDate) params.set('toDate', toDate);
+        if (apiType && apiType !== 'ALL') params.set('apiType', apiType);
+        if (recentLimit) params.set('recentLimit', String(recentLimit));
+        const response = await fetch(`${API_HITS_URL}/daily?${params.toString()}`);
+        if (!response.ok) {
+            throw new Error(`Failed to fetch daily API hit stats (HTTP ${response.status})`);
+        }
+        return response.json();
+    },
+
+    async getApiHitLogsByDate({ date = '', apiType = '', limit = 100 } = {}) {
+        const params = new URLSearchParams();
+        if (date) params.set('date', date);
+        if (apiType && apiType !== 'ALL') params.set('apiType', apiType);
+        if (limit) params.set('limit', String(limit));
+        const response = await fetch(`${API_HITS_URL}/recent?${params.toString()}`);
+        if (!response.ok) {
+            throw new Error(`Failed to fetch recent API hit logs (HTTP ${response.status})`);
+        }
+        return response.json();
     }
 };

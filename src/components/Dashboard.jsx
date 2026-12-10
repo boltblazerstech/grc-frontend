@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Search,
@@ -28,7 +28,7 @@ import GstCard from "./GstCard";
 import GstDetailsModal from "./GstDetailsModal";
 import GstQuickEditRow from "./GstQuickEditRow";
 import { getGstr7Display } from "../utils/gstr7Display";
-import { matchesMsmeFilter } from "../utils/msmeFilterHelper";
+import { matchesMsmeFilter, getMsmeFilterStatus } from "../utils/msmeFilterHelper";
 
 const getScoreColor = (score, thresholds) => {
   if (score === null || score === undefined) return "";
@@ -728,16 +728,21 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
     setTimeout(() => setCopiedGstin(null), 2000);
   };
 
-  const fetchDashboardData = async () => {
+  const lastAutoSyncRef = useRef(0);
+  const autoSyncBusyRef = useRef(false);
+
+  const fetchDashboardData = useCallback(async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       if (apiClient.clearCache) apiClient.clearCache();
       const [data, config] = await Promise.all([
         apiClient.getDetails(true),
         apiClient.getRuleConfig(),
       ]);
       const scored = data.filter(g => g.grcScore !== null && g.grcScore !== undefined);
-      console.log('[Dashboard] total GSTINs:', data.length, '| with score:', scored.length, '| sample scored:', scored.slice(0,3).map(g => g.gstin + '=' + g.grcScore));
+      if (!silent) {
+        console.log('[Dashboard] total GSTINs:', data.length, '| with score:', scored.length, '| sample scored:', scored.slice(0,3).map(g => g.gstin + '=' + g.grcScore));
+      }
       setGstList(data);
 
       const configMap = {};
@@ -745,12 +750,15 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
       setThresholds(configMap);
 
       setError(null);
+      lastAutoSyncRef.current = Date.now();
     } catch (err) {
-      setError(err.message || "Failed to connect to backend.");
+      if (!silent) {
+        setError(err.message || "Failed to connect to backend.");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchDashboardData();
@@ -765,7 +773,32 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
       setMsmeFilter("all");
       setSortBy("latest");
     }
-  }, [forceRefreshFlag, currentUser]);
+  }, [forceRefreshFlag, currentUser, fetchDashboardData]);
+
+  // Keep Dashboard synced automatically with newly received ScrapDMS GSTINs without manual refresh clicks
+  useEffect(() => {
+    autoSyncBusyRef.current = isFetchingNew || isRefreshing || isExporting || Boolean(selectedGst);
+  }, [isFetchingNew, isRefreshing, isExporting, selectedGst]);
+
+  useEffect(() => {
+    const syncIfIdle = (minGapMs) => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (autoSyncBusyRef.current) return;
+      if (Date.now() - lastAutoSyncRef.current < minGapMs) return;
+      fetchDashboardData({ silent: true });
+    };
+
+    const handleVisibleOrFocus = () => syncIfIdle(10000);
+    const intervalId = setInterval(() => syncIfIdle(25000), 30000);
+
+    window.addEventListener("focus", handleVisibleOrFocus);
+    document.addEventListener("visibilitychange", handleVisibleOrFocus);
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener("focus", handleVisibleOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibleOrFocus);
+    };
+  }, [fetchDashboardData]);
 
   const handleFetchNewGst = async (e) => {
     e.preventDefault();
@@ -989,8 +1022,55 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
         return d.toLocaleString("en-IN", { month: "short", year: "numeric" });
       });
 
+      const resolveMsmePdfUrl = (rawGstin) => {
+        if (typeof apiClient?.getMsmeCertificatePdfUrl === "function") {
+          return apiClient.getMsmeCertificatePdfUrl(rawGstin);
+        }
+        const clean = String(rawGstin || "").trim().toUpperCase();
+        if (!clean) return null;
+        const backendBase =
+          typeof window !== "undefined" &&
+          (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")
+            ? "http://localhost:8080"
+            : "https://grc-backend-135177300761.asia-south1.run.app";
+        return `${backendBase}/api/v1/msme/${encodeURIComponent(clean)}/certificate-pdf`;
+      };
+
+      const pdfMetaByRow = [];
       const exportData = processedList.map((gst) => {
         const gstr7Display = getGstr7Display(gst);
+        const msme = gst.msme || null;
+        const msmeCat = getMsmeFilterStatus(gst);
+        const msmeStatusLabel =
+          msmeCat === "registered"
+            ? "Registered"
+            : msmeCat === "not_registered"
+              ? "Not Registered"
+              : msme?.source === "BLOCKED_LIMIT"
+                ? "Quota Reached"
+                : "Not Checked";
+        const currentClassification = msme?.enterpriseType
+          ? (msme.classificationYear ? `${msme.enterpriseType} (${msme.classificationYear})` : msme.enterpriseType)
+          : "N/A";
+        const fallbackHistory = [
+          currentClassification !== "N/A" ? currentClassification : null,
+          msme?.lastYearEnterpriseType
+            ? `${msme.lastYearClassificationYear ? `${msme.lastYearClassificationYear}: ` : "Previous Year: "}${msme.lastYearEnterpriseType}`
+            : null,
+        ].filter(Boolean);
+        const classificationHistoryText =
+          Array.isArray(msme?.enterpriseClassificationHistory) && msme.enterpriseClassificationHistory.length > 0
+            ? msme.enterpriseClassificationHistory.join(" | ")
+            : fallbackHistory.length > 0
+              ? fallbackHistory.join(" | ")
+              : "N/A";
+        const nicCodesText =
+          Array.isArray(msme?.nicBusinessActivityCodes) && msme.nicBusinessActivityCodes.length > 0
+            ? msme.nicBusinessActivityCodes.join(" ; ")
+            : (msme?.majorActivity || "N/A");
+        const pdfUrl = msme?.hasCertificatePdf ? resolveMsmePdfUrl(gst.gstin) : null;
+        pdfMetaByRow.push(pdfUrl);
+
         const row = {
           gstin: gst.gstin,
           pan_number: gst.panNumber || "N/A",
@@ -1039,6 +1119,13 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
             gst.gstr7MissedCount != null ? gst.gstr7MissedCount : "N/A",
           gstr7_last_updated:
             gst.gstr7LastUpdated ? new Date(gst.gstr7LastUpdated).toLocaleString("en-IN") : "N/A",
+          // ── MSME Fields ──
+          msme_registration_status: msmeStatusLabel,
+          udyam_registration_number: msme?.udyamNumber || "N/A",
+          msme_enterprise_classification: currentClassification,
+          msme_classification_5yr_history: classificationHistoryText,
+          msme_nic_business_activity_codes: nicCodesText,
+          udyam_certificate_pdf: pdfUrl ? "Download PDF" : "Not Available",
         };
 
         // Add monthly filing columns
@@ -1058,6 +1145,21 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
 
       const XLSX = await import("xlsx");
       const worksheet = XLSX.utils.json_to_sheet(exportData);
+      if (exportData.length > 0) {
+        const pdfColIdx = Object.keys(exportData[0]).indexOf("udyam_certificate_pdf");
+        if (pdfColIdx >= 0) {
+          pdfMetaByRow.forEach((pdfUrl, rowIdx) => {
+            if (!pdfUrl) return;
+            const addr = XLSX.utils.encode_cell({ r: rowIdx + 1, c: pdfColIdx });
+            if (worksheet[addr]) {
+              worksheet[addr].l = {
+                Target: pdfUrl,
+                Tooltip: `Download Udyam Certificate PDF (${exportData[rowIdx].gstin})`,
+              };
+            }
+          });
+        }
+      }
       const workbook = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(workbook, worksheet, "GRC Details");
       XLSX.writeFile(workbook, "GRC_Details.xlsx");

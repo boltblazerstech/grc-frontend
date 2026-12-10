@@ -830,3 +830,59 @@ textarea {
     display: none;
   }
 }
+
+/* Instant hover tooltip for locked/disabled cycle-guarded refresh buttons */
+.lock-tooltip-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.lock-tooltip-wrap.is-locked {
+  cursor: not-allowed;
+}
+
+.lock-tooltip-wrap.is-locked > button:disabled {
+  pointer-events: none;
+}
+
+.lock-tooltip-wrap[data-lock-tip]::after {
+  content: attr(data-lock-tip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.35;
+  padding: 0.42rem 0.68rem;
+  border-radius: 7px;
+  max-width: min(320px, 85vw);
+  width: max-content;
+  white-space: normal;
+  text-align: center;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.25);
+  z-index: 1200;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+}
+
+.lock-tooltip-wrap.tip-right[data-lock-tip]::after {
+  left: auto;
+  right: 0;
+  transform: translateY(4px);
+}
+
+.lock-tooltip-wrap[data-lock-tip]:hover::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+.lock-tooltip-wrap.tip-right[data-lock-tip]:hover::after {
+  transform: translateY(0);
+}

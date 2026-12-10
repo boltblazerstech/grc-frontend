@@ -2,6 +2,7 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Dashboard from './components/Dashboard';
+import ApiHitLogsPanel from './components/ApiHitLogsPanel';
 import { apiClient } from './api/apiClient';
 import './App.css';
 
@@ -133,6 +134,7 @@ function App() {
             <Route path="/grc/master-view" element={<MasterView currentUser={currentUser} />} />
             <Route path="/grc/gstr7/:gstin" element={<Gstr7DataEntryRedirect />} />
             <Route path="/trash" element={<TrashFolder currentUser={currentUser} />} />
+            <Route path="/admin/api-logs" element={<ApiHitLogsPanel currentUser={currentUser} isStandalonePage />} />
             <Route path="*" element={
               showSuperAdmin && currentUser?.role === 'super_admin' ? (
                 <SuperAdmin currentUser={currentUser} />

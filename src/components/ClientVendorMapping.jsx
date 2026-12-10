@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { 
-  Building2, Users, Plus, Search, Trash2, Edit2, Upload, 
+  Building2, Users, Plus, Search, Trash2, Edit2, Upload, Lock,
   Check, X, ExternalLink, ShieldCheck, AlertCircle, Image as ImageIcon,
   ChevronRight, RefreshCw, CheckSquare, Square, FileSpreadsheet,
   UploadCloud, ChevronDown, ChevronUp, AlertTriangle, Download,
@@ -91,6 +91,9 @@ export default function ClientVendorMapping({ currentUser }) {
   // State for Mapped Vendors
   const [mappedVendors, setMappedVendors] = useState([]);
   const [vendorsLoading, setVendorsLoading] = useState(false);
+  const [vendorsError, setVendorsError] = useState(null);
+  const vendorFetchAbortRef = useRef(null);
+  const vendorFetchSeqRef = useRef(0);
   const [vendorSearch, setVendorSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // 'all' | 'delayed-gstr1' | 'delayed-gstr3b' | 'active' | 'high-risk'
 
@@ -346,20 +349,18 @@ export default function ClientVendorMapping({ currentUser }) {
     }
   }, [mappedVendors]);
 
-  const handleSwitchTab = (tab) => {
+  const handleSwitchTab = (tab, explicitClient = null) => {
     setActiveTab(tab);
     setSearchParams({ tab });
     if (tab === 'all-vendors') {
       setSelectedClient({ id: 'ALL', clientName: 'All Clients', isAllVendors: true });
-      fetchMappedVendors('ALL');
     } else {
       if (statusFilter === 'unassigned') {
         setStatusFilter('all');
       }
       if (clients.length > 0) {
-        const target = (selectedClient?.id && selectedClient.id !== 'ALL') ? selectedClient : clients[0];
+        const target = explicitClient || ((selectedClient?.id && selectedClient.id !== 'ALL') ? selectedClient : clients[0]);
         setSelectedClient(target);
-        if (target) fetchMappedVendors(target.id);
       } else {
         setSelectedClient(null);
         setMappedVendors([]);
@@ -375,40 +376,63 @@ export default function ClientVendorMapping({ currentUser }) {
     }
   }, [urlTab]);
 
-  // Fetch Mapped Vendors when selectedClient or activeTab changes
+  // Single-source vendor loader driven by activeTab / selectedClient?.id changes
   useEffect(() => {
     if (activeTab === 'all-vendors') {
       fetchMappedVendors('ALL');
     } else if (selectedClient?.id && selectedClient.id !== 'ALL') {
       fetchMappedVendors(selectedClient.id);
     } else {
+      if (vendorFetchAbortRef.current) {
+        vendorFetchAbortRef.current.abort();
+        vendorFetchAbortRef.current = null;
+      }
+      vendorFetchSeqRef.current += 1;
       setMappedVendors([]);
+      setVendorsError(null);
+      setVendorsLoading(false);
     }
+    return () => {
+      if (vendorFetchAbortRef.current) {
+        vendorFetchAbortRef.current.abort();
+        vendorFetchAbortRef.current = null;
+      }
+    };
   }, [activeTab, selectedClient?.id]);
 
-  const fetchClients = async (preferredClientId = null) => {
+  const fetchClients = async (preferredClientId = null, { refreshVendors = false } = {}) => {
     setClientsLoading(true);
     try {
       const data = await apiClient.getClients();
       const clientList = data || [];
       setClients(clientList);
 
+      const prevSelectedId = selectedClient?.id ?? null;
       if (activeTab === 'all-vendors' || preferredClientId === 'ALL') {
         setSelectedClient({ id: 'ALL', clientName: 'All Clients', isAllVendors: true });
-        await fetchMappedVendors('ALL');
+        if (refreshVendors && prevSelectedId === 'ALL') {
+          await fetchMappedVendors('ALL');
+        }
       } else if (preferredClientId) {
         const found = clientList.find(c => c.id === preferredClientId);
         const sel = found || clientList[0] || null;
         setSelectedClient(sel);
-        if (sel) await fetchMappedVendors(sel.id);
+        if (refreshVendors && sel && sel.id === prevSelectedId) {
+          await fetchMappedVendors(sel.id);
+        }
       } else if (selectedClient && selectedClient.id !== 'ALL') {
         const updatedSelected = clientList.find(c => c.id === selectedClient.id);
         const sel = updatedSelected || clientList[0] || null;
         setSelectedClient(sel);
-        if (sel) await fetchMappedVendors(sel.id);
+        if (refreshVendors && sel && sel.id === prevSelectedId) {
+          await fetchMappedVendors(sel.id);
+        }
       } else if (clientList.length > 0) {
-        setSelectedClient(clientList[0]);
-        await fetchMappedVendors(clientList[0].id);
+        const sel = clientList[0];
+        setSelectedClient(sel);
+        if (refreshVendors && sel.id === prevSelectedId) {
+          await fetchMappedVendors(sel.id);
+        }
       }
     } catch (err) {
       showToast(err.message || 'Failed to load clients', 'error');
@@ -418,48 +442,43 @@ export default function ClientVendorMapping({ currentUser }) {
   };
 
   const fetchMappedVendors = async (clientId) => {
+    if (vendorFetchAbortRef.current) {
+      vendorFetchAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    vendorFetchAbortRef.current = controller;
+    const seq = ++vendorFetchSeqRef.current;
+
+    setVendorsError(null);
+    setMappedVendors([]);
     setVendorsLoading(true);
     try {
       const isAll = clientId === 'ALL' || (!clientId && activeTab === 'all-vendors');
       const data = isAll
-        ? await apiClient.getAllMappedVendors()
-        : await apiClient.getClientVendors(clientId);
+        ? await apiClient.getAllMappedVendors({ signal: controller.signal })
+        : await apiClient.getClientVendors(clientId, { signal: controller.signal });
+      if (seq !== vendorFetchSeqRef.current || controller.signal.aborted) {
+        return;
+      }
       const list = data || [];
 
-      // Hydrate from localStorage store in case backend doesn't have the columns yet
+      // Hydrate delayed months fallback from localStorage if present
       let localStore = {};
       try {
         localStore = JSON.parse(localStorage.getItem('grc_delayed_months_store') || '{}');
-      } catch (e) {}
-
-      // If any vendor has missing tradeName/legalName, fetch global details to enrich trader names
-      let globalVendorMap = {};
-      const needsNameEnrichment = list.some(v => 
-        (!v.tradeName || v.tradeName === 'N/A' || v.tradeName === v.vendorGstin) && 
-        (!v.legalName || v.legalName === 'N/A' || v.legalName === v.vendorGstin)
-      );
-      if (needsNameEnrichment) {
-        try {
-          const allDetails = await apiClient.getDetails();
-          (allDetails || []).forEach(d => {
-            if (d.gstin) {
-              globalVendorMap[d.gstin.trim().toUpperCase()] = d;
-            }
-          });
-        } catch (e) {}
+      } catch {
+        // ignore storage parse failure
       }
 
       const hydrated = list.map(v => {
         const local = localStore[v.vendorGstin];
-        const gstinUpper = (v.vendorGstin || '').trim().toUpperCase();
-        const globalInfo = globalVendorMap[gstinUpper];
         const g1Count = v.delayCountGstr1 ?? 0;
         const g3bCount = v.delayCountGstr3b ?? 0;
         return {
           ...v,
-          tradeName: v.tradeName || globalInfo?.tradeName || globalInfo?.traderName || '',
-          legalName: v.legalName || globalInfo?.legalName || globalInfo?.name || '',
-          gstStatus: (v.gstStatus && v.gstStatus.toLowerCase() !== 'unknown') ? v.gstStatus : (globalInfo?.status || globalInfo?.gstStatus || v.gstStatus || 'Active'),
+          tradeName: v.tradeName || '',
+          legalName: v.legalName || '',
+          gstStatus: v.gstStatus || 'Active',
           delayedMonthsGstr1: g1Count === 0 ? '' : (v.delayedMonthsGstr1 || local?.gstr1Months || ''),
           delayedMonthsGstr3b: g3bCount === 0 ? '' : (v.delayedMonthsGstr3b || local?.gstr3bMonths || '')
         };
@@ -467,9 +486,19 @@ export default function ClientVendorMapping({ currentUser }) {
 
       setMappedVendors(hydrated);
     } catch (err) {
-      showToast(err.message || 'Failed to fetch mapped vendors', 'error');
+      if (err?.name === 'AbortError' || controller.signal.aborted || seq !== vendorFetchSeqRef.current) {
+        return;
+      }
+      const errMsg = err.message || 'Failed to fetch mapped vendors';
+      setVendorsError(errMsg);
+      showToast(errMsg, 'error');
     } finally {
-      setVendorsLoading(false);
+      if (seq === vendorFetchSeqRef.current) {
+        if (vendorFetchAbortRef.current === controller) {
+          vendorFetchAbortRef.current = null;
+        }
+        setVendorsLoading(false);
+      }
     }
   };
 
@@ -1052,7 +1081,11 @@ export default function ClientVendorMapping({ currentUser }) {
             type="button"
             className={`btn-month-picker ${monthTokens.length > 0 ? 'has-months' : ''}`}
             onClick={(e) => { e.preventDefault(); e.stopPropagation(); openMonthPicker(vendor, field); }}
-            title={monthsStr ? `Delayed months: ${monthsStr} (Click to edit)` : `Select delayed months for ${label}`}
+            title={monthsStr
+              ? `Delayed months: ${monthsStr} (Click to edit)`
+              : hasMissingMonthsPrompt
+                ? `${numericCount} delay(s) recorded without month names — click to select delayed months for ${label}`
+                : `Select delayed months for ${label}`}
           >
             <Calendar size={13} />
           </button>
@@ -1071,7 +1104,7 @@ export default function ClientVendorMapping({ currentUser }) {
           {saveStatus === 'saved' && <span className="save-indicator">✓</span>}
         </div>
 
-        {(monthTokens.length > 0 || !isMissingBadge) && (
+        {monthTokens.length > 0 && (
           <div className="compliance-months-chips">
             {monthTokens.map((mTok, idx) => (
               <span key={`${gstin}-${field}-${mTok}-${idx}`} className="compliance-month-chip">
@@ -1094,18 +1127,6 @@ export default function ClientVendorMapping({ currentUser }) {
                 </button>
               </span>
             ))}
-            {!isMissingBadge && (
-              <button
-                type="button"
-                className={`btn-inline-add-month ${hasMissingMonthsPrompt ? 'needs-months' : ''}`}
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); openMonthPicker(vendor, field); }}
-                title={hasMissingMonthsPrompt
-                  ? `${numericCount} delay(s) recorded without month names — click to add delayed months`
-                  : `Add or edit ${label} delayed months`}
-              >
-                <Plus size={9} /> {hasMissingMonthsPrompt ? 'Add months' : (monthTokens.length > 0 ? 'Edit' : 'Month')}
-              </button>
-            )}
           </div>
         )}
       </div>
@@ -1562,7 +1583,7 @@ export default function ClientVendorMapping({ currentUser }) {
       );
 
       // 6. Refresh clients and select this client so vendors populate in table
-      await fetchClients(targetClientId);
+      await fetchClients(targetClientId, { refreshVendors: true });
     } catch (err) {
       alert(err.message || 'Failed to save client and map vendors');
     } finally {
@@ -2390,13 +2411,7 @@ export default function ClientVendorMapping({ currentUser }) {
           : ((typeof gstr3bVal === 'number' && gstr3bVal >= 1) || gstr1Val >= 1 || (v.grcScore !== null && Number(v.grcScore) >= 20) ? 'FFF59E0B' : 'FF10B981');
 
         const companyRichText = [];
-        if (isRisky || showRedCross) {
-          companyRichText.push({
-            text: '[Risky] ',
-            font: { name: 'Arial', size: 9.5, bold: true, color: { argb: isEntireRowRed ? 'FFFFFFFF' : 'FFDC2626' } }
-          });
-        }
-        // Colored circular dot indicator before company name
+        // Colored circular dot indicator before company name so names align consistently
         companyRichText.push({
           text: '● ',
           font: { name: 'Arial', size: 12, bold: true, color: { argb: isEntireRowRed ? 'FFFFFFFF' : companyDotColorArgb } }
@@ -2405,6 +2420,12 @@ export default function ClientVendorMapping({ currentUser }) {
           text: getVendorDisplayName(v),
           font: { name: 'Arial', size: 9.5, bold: isEntireRowRed, color: { argb: isEntireRowRed ? 'FFFFFFFF' : 'FF1E293B' } }
         });
+        if (isRisky || showRedCross) {
+          companyRichText.push({
+            text: '\n[Risky]',
+            font: { name: 'Arial', size: 8.5, bold: true, color: { argb: isEntireRowRed ? 'FFFFFFFF' : 'FFDC2626' } }
+          });
+        }
 
         // GSTR-1: Colored circular dot + delay count + delayed months in RED
         const gstr1DotColorArgb = gstr1Val > 2 
@@ -2929,6 +2950,47 @@ export default function ClientVendorMapping({ currentUser }) {
 
     return list;
   }, [mappedVendors, excludedGstins, vendorSearch, statusFilter, inlineCompliance, nameSortOrder]);
+
+  const bulkRefreshPlans = useMemo(() => ({
+    gst: planBulkRefreshGuard(filteredMappedVendors, 'gst'),
+    msme: planBulkRefreshGuard(filteredMappedVendors, 'msme'),
+    gstr7: planBulkRefreshGuard(filteredMappedVendors, 'gstr7'),
+  }), [filteredMappedVendors]);
+
+  const renderBulkRefreshButton = ({ mode, className, idleLabel, runningLabel, idleIcon, lockReason, readyTip }) => {
+    const plan = bulkRefreshPlans[mode];
+    const isLocked = plan.totalCount > 0 && plan.eligibleGstins.length === 0 && Boolean(plan.earliestNextDateLabel);
+    const hoverTip = isLocked
+      ? `Locked — Next enabled on ${plan.earliestNextDateLabel} (${lockReason})`
+      : plan.blockedCount > 0 && plan.earliestNextDateLabel
+        ? `${plan.eligibleGstins.length} vendor(s) ready now • ${plan.blockedCount} locked until ${plan.earliestNextDateLabel}`
+        : readyTip;
+
+    return (
+      <span
+        key={mode}
+        className={`lock-tooltip-wrap ${isLocked ? 'is-locked' : ''}`}
+        data-lock-tip={isLocked ? hoverTip : undefined}
+        title={hoverTip}
+      >
+        <button
+          type="button"
+          className={`btn-refresh-action ${className} ${isLocked ? 'is-cycle-locked' : ''}`}
+          onClick={() => handleBulkRefresh(mode)}
+          disabled={bulkRefresh.running || !filteredMappedVendors.length || isLocked}
+          title={hoverTip}
+        >
+          {bulkRefresh.running && bulkRefresh.mode === mode ? (
+            <><Loader2 size={14} className="spin-icon" /> {runningLabel}</>
+          ) : isLocked ? (
+            <><Lock size={14} /> {idleLabel}</>
+          ) : (
+            <>{idleIcon} {idleLabel}</>
+          )}
+        </button>
+      </span>
+    );
+  };
 
   const availableVendorsFiltered = useMemo(() => {
     const q = mapSearch.trim().toLowerCase();
@@ -3932,6 +3994,14 @@ export default function ClientVendorMapping({ currentUser }) {
           background: #ede9fe;
           border-color: #c4b5fd;
         }
+        .btn-refresh-action.is-cycle-locked,
+        .btn-refresh-action.is-cycle-locked:disabled {
+          color: #64748b;
+          background: #f1f5f9;
+          border: 1px solid #cbd5e1;
+          opacity: 0.85;
+          cursor: not-allowed;
+        }
         .btn-refresh-stop {
           color: #dc2626;
           background: #fef2f2;
@@ -4006,12 +4076,6 @@ export default function ClientVendorMapping({ currentUser }) {
 
         .row-critical-risk .compliance-month-chip {
           background: rgba(255, 255, 255, 0.94);
-          color: #b91c1c;
-          border-color: #fecaca;
-        }
-
-        .row-critical-risk .btn-inline-add-month {
-          background: rgba(255, 255, 255, 0.92);
           color: #b91c1c;
           border-color: #fecaca;
         }
@@ -4094,14 +4158,21 @@ export default function ClientVendorMapping({ currentUser }) {
           color: #ffffff;
           font-size: 0.68rem;
           font-weight: 800;
-          padding: 2px 6px;
+          padding: 1px 6px;
           border-radius: 4px;
           letter-spacing: 0.02em;
-          margin-right: 6px;
+          line-height: 1.35;
           display: inline-flex;
           align-items: center;
           flex-shrink: 0;
           box-shadow: 0 1px 3px rgba(220, 38, 38, 0.4);
+        }
+
+        .row-critical-risk .badge-risky {
+          background-color: #ffffff;
+          color: #dc2626;
+          border: 1px solid #fca5a5;
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
         }
 
         .circular-dot-indicator {
@@ -4397,9 +4468,29 @@ export default function ClientVendorMapping({ currentUser }) {
         /* Cell Specifics */
         .company-cell {
           display: flex;
-          align-items: center;
+          align-items: flex-start;
           gap: 0.55rem;
           max-width: 250px;
+        }
+
+        .company-cell .circular-dot-indicator {
+          margin-top: 2px;
+        }
+
+        .company-name-stack {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          min-width: 0;
+          flex: 1;
+        }
+
+        .company-badge-row {
+          margin-top: 4px;
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 4px;
         }
 
         .company-icon {
@@ -4602,39 +4693,6 @@ export default function ClientVendorMapping({ currentUser }) {
         .compliance-chip-remove:hover {
           background: #dc2626;
           color: #ffffff;
-        }
-
-        .btn-inline-add-month {
-          display: inline-flex;
-          align-items: center;
-          gap: 2px;
-          padding: 1px 6px;
-          border-radius: 999px;
-          border: 1px dashed #cbd5e1;
-          background: #f8fafc;
-          color: #475569;
-          font-family: inherit;
-          font-size: 0.67rem;
-          font-weight: 700;
-          cursor: pointer;
-          transition: all 0.15s ease;
-        }
-
-        .btn-inline-add-month:hover {
-          border-color: #7c3aed;
-          color: #7c3aed;
-          background: #f5f3ff;
-        }
-
-        .btn-inline-add-month.needs-months {
-          border: 1px solid #f59e0b;
-          background: #fef3c7;
-          color: #92400e;
-        }
-
-        .btn-inline-add-month.needs-months:hover {
-          background: #fde68a;
-          border-color: #d97706;
         }
 
         .btn-inline-save-cell {
@@ -5556,7 +5614,11 @@ export default function ClientVendorMapping({ currentUser }) {
                   <div style={{ fontWeight: 800, fontSize: '0.86rem', color: '#0f172a' }}>{selectedClient.clientName}</div>
                   <div className="client-meta-gstin">{selectedClient.clientGstin}</div>
                 </div>
-                <span className="client-meta-count">{mappedVendors.length} Vendors</span>
+                <span className="client-meta-count">
+                  {vendorsLoading && selectedClient.vendorCount != null
+                    ? `${selectedClient.vendorCount} Vendors`
+                    : `${mappedVendors.length} Vendors`}
+                </span>
               </div>
             )}
 
@@ -5613,8 +5675,11 @@ export default function ClientVendorMapping({ currentUser }) {
                       className={`client-chip-pill ${isSelected ? 'active' : ''}`}
                       onClick={() => {
                         markClientRecent(client.id);
-                        setSelectedClient(client);
-                        fetchMappedVendors(client.id);
+                        if (selectedClient?.id === client.id) {
+                          fetchMappedVendors(client.id);
+                        } else {
+                          setSelectedClient(client);
+                        }
                       }}
                       title={`${client.clientName} (${client.clientGstin}) • ${client.vendorCount ?? 0} vendors`}
                     >
@@ -5672,8 +5737,11 @@ export default function ClientVendorMapping({ currentUser }) {
                               className={`overflow-client-item ${isSel ? 'active' : ''}`}
                               onClick={() => {
                                 markClientRecent(c.id);
-                                setSelectedClient(c);
-                                fetchMappedVendors(c.id);
+                                if (selectedClient?.id === c.id) {
+                                  fetchMappedVendors(c.id);
+                                } else {
+                                  setSelectedClient(c);
+                                }
                                 setShowOverflowDropdown(false);
                               }}
                             >
@@ -5764,47 +5832,35 @@ export default function ClientVendorMapping({ currentUser }) {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap', maxWidth: '100%' }}>
-          <button
-            type="button"
-            className="btn-refresh-action btn-refresh-gst"
-            onClick={() => handleBulkRefresh('gst')}
-            disabled={bulkRefresh.running || !filteredMappedVendors.length}
-            title="GSTR-1 (10th) & GSTR-3B (21st) — refreshes only after the 21st of the month and > 1 month since last update"
-          >
-            {bulkRefresh.running && bulkRefresh.mode === 'gst' ? (
-              <><Loader2 size={14} className="spin-icon" /> Refreshing GST ({bulkRefresh.done}/{bulkRefresh.total})</>
-            ) : (
-              <><RefreshCw size={14} /> Refresh GST</>
-            )}
-          </button>
+          {renderBulkRefreshButton({
+            mode: 'gst',
+            className: 'btn-refresh-gst',
+            idleLabel: 'Refresh GST',
+            runningLabel: `Refreshing GST (${bulkRefresh.done}/${bulkRefresh.total})`,
+            idleIcon: <RefreshCw size={14} />,
+            lockReason: 'Next 21st monthly cycle after last update',
+            readyTip: 'GSTR-1 (10th) & GSTR-3B (21st) — locked after update until the next 21st of the month'
+          })}
 
-          <button
-            type="button"
-            className="btn-refresh-action btn-refresh-msme"
-            onClick={() => handleBulkRefresh('msme')}
-            disabled={bulkRefresh.running || !filteredMappedVendors.length}
-            title="Refreshes MSME status only > 6 months after last update & 1st April annual reset (01 Apr 2027)"
-          >
-            {bulkRefresh.running && bulkRefresh.mode === 'msme' ? (
-              <><Loader2 size={14} className="spin-icon" /> Refreshing MSME ({bulkRefresh.done}/{bulkRefresh.total})</>
-            ) : (
-              <><ShieldCheck size={14} /> Refresh MSME</>
-            )}
-          </button>
+          {renderBulkRefreshButton({
+            mode: 'msme',
+            className: 'btn-refresh-msme',
+            idleLabel: 'Refresh MSME',
+            runningLabel: `Refreshing MSME (${bulkRefresh.done}/${bulkRefresh.total})`,
+            idleIcon: <ShieldCheck size={14} />,
+            lockReason: 'Annual 1st April reset',
+            readyTip: 'MSME status — refreshes unfetched records now, or already-updated records on the next 1st April'
+          })}
 
-          <button
-            type="button"
-            className="btn-refresh-action btn-refresh-gstr7"
-            onClick={() => handleBulkRefresh('gstr7')}
-            disabled={bulkRefresh.running || !filteredMappedVendors.length}
-            title="GSTR-7 (11th) — refreshes only after the 11th of the month and > 1 month since last update"
-          >
-            {bulkRefresh.running && bulkRefresh.mode === 'gstr7' ? (
-              <><Loader2 size={14} className="spin-icon" /> Refreshing GSTR-7 ({bulkRefresh.done}/{bulkRefresh.total})</>
-            ) : (
-              <><FileText size={14} /> Refresh GSTR-7</>
-            )}
-          </button>
+          {renderBulkRefreshButton({
+            mode: 'gstr7',
+            className: 'btn-refresh-gstr7',
+            idleLabel: 'Refresh GSTR-7',
+            runningLabel: `Refreshing GSTR-7 (${bulkRefresh.done}/${bulkRefresh.total})`,
+            idleIcon: <FileText size={14} />,
+            lockReason: 'Next 11th monthly cycle after last update',
+            readyTip: 'GSTR-7 — locked after update until the next 11th of the month'
+          })}
 
           {bulkRefresh.running && (
             <button
@@ -5982,6 +6038,23 @@ export default function ClientVendorMapping({ currentUser }) {
             <Building2 size={44} style={{ margin: '0 auto 1rem', color: '#94a3b8' }} />
             <div style={{ fontWeight: 800, fontSize: '1.1rem', color: '#0f172a', marginBottom: '0.4rem' }}>No Client Selected</div>
             <div style={{ fontSize: '0.85rem' }}>Select a client from the dropdown above or import an Excel sheet.</div>
+          </div>
+        ) : vendorsError ? (
+          <div className="empty-state-card">
+            <AlertTriangle size={44} style={{ margin: '0 auto 1rem', color: '#dc2626' }} />
+            <div style={{ fontWeight: 800, fontSize: '1.1rem', color: '#0f172a', marginBottom: '0.4rem' }}>
+              Failed to load vendors for "{selectedClient.clientName}"
+            </div>
+            <div style={{ fontSize: '0.85rem', color: '#64748b', marginBottom: '1.25rem' }}>
+              {vendorsError}
+            </div>
+            <button
+              type="button"
+              className="btn-primary-gradient"
+              onClick={() => fetchMappedVendors(activeTab === 'all-vendors' ? 'ALL' : selectedClient.id)}
+            >
+              <RefreshCw size={16} /> Retry
+            </button>
           </div>
         ) : filteredMappedVendors.length === 0 ? (
           <div className="empty-state-card">
@@ -6171,8 +6244,7 @@ export default function ClientVendorMapping({ currentUser }) {
                                 if (vendor.clientId) {
                                   const c = clients.find(item => item.id === vendor.clientId);
                                   if (c) {
-                                    setSelectedClient(c);
-                                    handleSwitchTab('by-client');
+                                    handleSwitchTab('by-client', c);
                                   }
                                 } else if (clients.length > 0) {
                                   setQuickAssignVendor(vendor);
@@ -6232,15 +6304,21 @@ export default function ClientVendorMapping({ currentUser }) {
                       {/* Supplier Name */}
                       <td>
                         <div className="company-cell">
-                          {(isRisky || showRedCross) && <span className="badge-risky">Risky</span>}
                           <span
                             className="circular-dot-indicator"
                             style={{ backgroundColor: companyDotColor }}
                             title={gstr3bVal > 2 ? 'High delay risk' : gstr3bVal >= 1 ? 'Moderate delay' : 'Compliant'}
                           />
-                          <span className="company-name-text">
-                            {getVendorDisplayName(vendor)}
-                          </span>
+                          <div className="company-name-stack">
+                            <span className="company-name-text">
+                              {getVendorDisplayName(vendor)}
+                            </span>
+                            {(isRisky || showRedCross) && (
+                              <div className="company-badge-row">
+                                <span className="badge-risky">Risky</span>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </td>
 
@@ -6493,8 +6571,7 @@ export default function ClientVendorMapping({ currentUser }) {
                                     if (clientItem.clientId) {
                                       const c = clients.find(item => item.id === clientItem.clientId);
                                       if (c) {
-                                        setSelectedClient(c);
-                                        handleSwitchTab('by-client');
+                                        handleSwitchTab('by-client', c);
                                       }
                                     }
                                   }}

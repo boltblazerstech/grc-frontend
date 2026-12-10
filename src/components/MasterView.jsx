@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Table2, RefreshCw, Loader2, CheckCircle2, XCircle, Search, ArrowUp, ArrowDown, ArrowUpDown, CloudDownload, Copy, Check, Trash2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Table2, RefreshCw, Lock, Loader2, CheckCircle2, XCircle, Search, ArrowUp, ArrowDown, ArrowUpDown, CloudDownload, Copy, Check, Trash2, ShieldCheck } from "lucide-react";
 import { apiClient } from "../api/apiClient";
 import { getGstr7Display } from "../utils/gstr7Display";
 import { matchesMsmeFilter, getMsmeDisplayMeta } from "../utils/msmeFilterHelper";
+import { evaluateMsmeCyclePillar, formatGuardDate } from "../utils/directApiUpdateHelper";
 import GstDetailsModal from "./GstDetailsModal";
 
 const REFRESH_ICON_RESET_MS = 3000;
@@ -776,11 +777,24 @@ const MasterView = ({ currentUser }) => {
                   const gstr7HasValue = getGstr7Category(c) === "others";
                   const msmeMeta = getMsmeDisplayMeta(c);
 
+                  const msmeLastFetchedAt = c.msme?.lastFetchedAt || null;
+                  const msmeCycle = evaluateMsmeCyclePillar(msmeLastFetchedAt);
+                  const isMsmeLockedUntilApril =
+                    msmeMeta.category !== "not_updated" && Boolean(msmeLastFetchedAt) && !msmeCycle.due;
+                  const msmeNextUnlockLabel =
+                    isMsmeLockedUntilApril && msmeCycle.nextEligibleDate
+                      ? formatGuardDate(msmeCycle.nextEligibleDate)
+                      : "";
+
                   const gstRefreshUi = getRefreshButtonAppearance(status, "Refresh GST from API");
                   const gstr7RefreshUi = getRefreshButtonAppearance(gstr7RowStatus, "Update GSTR-7 via RPACPC API");
                   const msmeRefreshUi = getRefreshButtonAppearance(
                     msmeRowStatus,
-                    msmeMeta.category === "not_updated" ? "Check MSME status from API" : "Refresh MSME status from API"
+                    isMsmeLockedUntilApril
+                      ? `Locked — Next enabled on ${msmeNextUnlockLabel} (Annual 1st April cycle)`
+                      : msmeMeta.category === "not_updated"
+                        ? "Check MSME status from API"
+                        : "Refresh MSME status from API"
                   );
 
                   const isRowCheckboxDisabled =
@@ -993,23 +1007,33 @@ const MasterView = ({ currentUser }) => {
                             </span>
                           )}
                           {isSuperAdmin && (
-                            <button
-                              type="button"
-                              className="ghost-btn"
-                              onClick={() => handleRefreshMsme(c.gstin, msmeMeta.category !== "not_updated")}
-                              disabled={!!msmeRowStatus}
+                            <span
+                              className={`lock-tooltip-wrap ${isMsmeLockedUntilApril ? "is-locked" : ""}`}
                               title={msmeRefreshUi.title}
-                              style={{
-                                padding: "0.2rem",
-                                border: "none",
-                                background: "transparent",
-                                color: msmeRefreshUi.color,
-                                display: "inline-flex",
-                                cursor: msmeRowStatus ? "wait" : "pointer",
-                              }}
                             >
-                              {msmeRefreshUi.icon}
-                            </button>
+                              <button
+                                type="button"
+                                className="ghost-btn"
+                                onClick={() => {
+                                  if (!isMsmeLockedUntilApril) {
+                                    handleRefreshMsme(c.gstin, msmeMeta.category !== "not_updated");
+                                  }
+                                }}
+                                disabled={!!msmeRowStatus || isMsmeLockedUntilApril}
+                                title={msmeRefreshUi.title}
+                                style={{
+                                  padding: "0.2rem",
+                                  border: "none",
+                                  background: "transparent",
+                                  color: isMsmeLockedUntilApril ? "#64748b" : msmeRefreshUi.color,
+                                  opacity: isMsmeLockedUntilApril ? 0.72 : 1,
+                                  display: "inline-flex",
+                                  cursor: isMsmeLockedUntilApril ? "not-allowed" : msmeRowStatus ? "wait" : "pointer",
+                                }}
+                              >
+                                {isMsmeLockedUntilApril && !msmeRowStatus ? <Lock size={13} /> : msmeRefreshUi.icon}
+                              </button>
+                            </span>
                           )}
                         </div>
                       </td>

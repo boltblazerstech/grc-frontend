@@ -1,8 +1,8 @@
-export const GST_STALE_MONTHS = 1;
-export const GST_CYCLE_DAY = 21; // GSTR-1 (10th) & GSTR-3B (21st) — complete GST cycle starts on 21st
-export const GSTR7_STALE_MONTHS = 1;
-export const GSTR7_CYCLE_DAY = 11; // GSTR-7 updates on/after 11th of each month
-export const MSME_STALE_MONTHS = 6; // > 6 months & annual 1st April reset (e.g. 01 Apr 2027)
+export const GST_STALE_MONTHS = 1; // Legacy constant retained; GST locks until next 21st after last update
+export const GST_CYCLE_DAY = 21; // GSTR-1 (10th) & GSTR-3B (21st) — next enabled on 21st after last update
+export const GSTR7_STALE_MONTHS = 1; // Legacy constant retained; GSTR-7 locks until next 11th after last update
+export const GSTR7_CYCLE_DAY = 11; // GSTR-7 — next enabled on 11th after last update
+export const MSME_STALE_MONTHS = 6; // Legacy constant retained; MSME resets annually on 1st April (e.g. 01 Apr 2027)
 
 export function parseBackendTimestamp(value) {
   if (!value) return null;
@@ -68,22 +68,35 @@ export function formatGuardDate(date) {
   return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
-export function evaluateMonthlyCyclePillar(timestamp, staleMonths, cycleDay, now = new Date(), missingDelayedMonths = false) {
+export function getNextMonthlyCycleDateAfter(date, cycleDay) {
+  const d = parseBackendTimestamp(date) || new Date();
+  const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
+  const daysInSameMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  const sameMonthCycle = new Date(d.getFullYear(), d.getMonth(), Math.min(cycleDay, daysInSameMonth), 0, 0, 0, 0);
+  if (dayStart.getTime() < sameMonthCycle.getTime()) {
+    return sameMonthCycle;
+  }
+  const nextMonthFirst = new Date(d.getFullYear(), d.getMonth() + 1, 1);
+  const daysInNextMonth = new Date(nextMonthFirst.getFullYear(), nextMonthFirst.getMonth() + 1, 0).getDate();
+  return new Date(
+    nextMonthFirst.getFullYear(),
+    nextMonthFirst.getMonth(),
+    Math.min(cycleDay, daysInNextMonth),
+    0,
+    0,
+    0,
+    0
+  );
+}
+
+export function evaluateMonthlyCyclePillar(timestamp, cycleDay, now = new Date()) {
   const parsed = parseBackendTimestamp(timestamp);
   if (!parsed) {
     return { due: true, nextEligibleDate: null };
   }
-  const cycleReached = now.getDate() >= cycleDay;
-  const pastAge = isTimestampStale(parsed, staleMonths, now);
-  const due = cycleReached && (pastAge || missingDelayedMonths);
-
-  const minByAge = addCalendarMonths(parsed, staleMonths);
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const candidate = minByAge.getTime() > todayStart.getTime() ? minByAge : todayStart;
-  const nextEligibleDate = candidate.getDate() >= cycleDay
-    ? candidate
-    : new Date(candidate.getFullYear(), candidate.getMonth(), cycleDay);
-
+  const nextEligibleDate = getNextMonthlyCycleDateAfter(parsed, cycleDay);
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+  const due = todayStart.getTime() >= nextEligibleDate.getTime();
   return { due, nextEligibleDate };
 }
 
@@ -92,14 +105,9 @@ export function evaluateMsmeCyclePillar(timestamp, now = new Date()) {
   if (!parsed) {
     return { due: true, nextEligibleDate: null };
   }
-  const pastAge = isTimestampStale(parsed, MSME_STALE_MONTHS, now);
   const nextApril = getNextAprilFirstAfter(parsed);
-  const pastAprilCycle = now.getTime() >= nextApril.getTime();
-  const due = pastAge && pastAprilCycle;
-
-  const minByAge = addCalendarMonths(parsed, MSME_STALE_MONTHS);
-  const nextEligibleDate = new Date(Math.max(minByAge.getTime(), nextApril.getTime()));
-  return { due, nextEligibleDate };
+  const due = now.getTime() >= nextApril.getTime();
+  return { due, nextEligibleDate: nextApril };
 }
 
 function getEffectivePillarTimestamps(vendor) {
@@ -121,18 +129,10 @@ function getEffectivePillarTimestamps(vendor) {
       ? null
       : vendor?.msmeLastFetchedAt;
 
-  const normalizedSource = (vendor?.source || '').trim().toUpperCase();
-  const hasMissingDelayedMonths =
-    normalizedDataSource !== 'MANUAL' &&
-    normalizedSource !== 'MANUAL' &&
-    (((Number(vendor?.delayCountGstr1) || 0) > 0 && !(vendor?.delayedMonthsGstr1 || '').trim()) ||
-      ((Number(vendor?.delayCountGstr3b) || 0) > 0 && !(vendor?.delayedMonthsGstr3b || '').trim()));
-
   return {
     effectiveGstTimestamp,
     effectiveGstr7Timestamp,
     effectiveMsmeTimestamp,
-    hasMissingDelayedMonths,
   };
 }
 
@@ -141,19 +141,15 @@ export function evaluateVendorDirectUpdateEligibility(vendor, now = new Date()) 
     effectiveGstTimestamp,
     effectiveGstr7Timestamp,
     effectiveMsmeTimestamp,
-    hasMissingDelayedMonths,
   } = getEffectivePillarTimestamps(vendor);
 
   const gstEval = evaluateMonthlyCyclePillar(
     effectiveGstTimestamp,
-    GST_STALE_MONTHS,
     GST_CYCLE_DAY,
-    now,
-    hasMissingDelayedMonths
+    now
   );
   const gstr7Eval = evaluateMonthlyCyclePillar(
     effectiveGstr7Timestamp,
-    GSTR7_STALE_MONTHS,
     GSTR7_CYCLE_DAY,
     now
   );
@@ -221,13 +217,13 @@ export function planBulkRefreshGuard(vendors = [], mode, now = new Date()) {
   if (eligibleGstins.length === 0 && blockedVendors.length > 0) {
     if (mode === 'gst') {
       blockedMessage =
-        `Cannot refresh GST right now — GSTR-1 updates after the 10th and GSTR-3B after the 21st of every month, and only when the last update was more than 1 month ago. You can refresh after ${earliestNextDateLabel}.`;
+        `Cannot refresh GST right now — locked until the next 21st of the month after the last update. Next enabled on ${earliestNextDateLabel}.`;
     } else if (mode === 'gstr7') {
       blockedMessage =
-        `Cannot refresh GSTR-7 right now — GSTR-7 updates after the 11th of every month, and only when the last update was more than 1 month ago. You can refresh after ${earliestNextDateLabel}.`;
+        `Cannot refresh GSTR-7 right now — locked until the next 11th of the month after the last update. Next enabled on ${earliestNextDateLabel}.`;
     } else {
       blockedMessage =
-        `Cannot refresh MSME right now — MSME status updates only more than 6 months after the last update and after the 1st April annual reset (01 Apr 2027). You can refresh after ${earliestNextDateLabel}.`;
+        `Cannot refresh MSME right now — MSME status is already updated and re-enables annually on 1st April (${earliestNextDateLabel}).`;
     }
   }
 

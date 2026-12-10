@@ -18,6 +18,8 @@ import {
     ChevronUp,
     ChevronDown,
     RefreshCw,
+    Lock,
+    Download,
     ExternalLink,
     Clock,
     HelpCircle,
@@ -36,7 +38,11 @@ import {
     toggleDelayedPeriodKey,
     serializeDelayedPeriodKeys
 } from '../utils/filingHistory';
-import { syncDelayedMonthsStore } from '../utils/directApiUpdateHelper';
+import {
+    evaluateMsmeCyclePillar,
+    formatGuardDate,
+    syncDelayedMonthsStore
+} from '../utils/directApiUpdateHelper';
 import { apiClient } from '../api/apiClient';
 
 const calculateAge = (dateString) => {
@@ -297,10 +303,13 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
 
     const [msmeOverride, setMsmeOverride] = useState(null);
     const [msmeLoading, setMsmeLoading] = useState(false);
+    const [msmePdfLoading, setMsmePdfLoading] = useState(false);
     const [msmeActionMsg, setMsmeActionMsg] = useState(null);
 
     useEffect(() => {
         setMsmeOverride(null);
+        setMsmeLoading(false);
+        setMsmePdfLoading(false);
         setMsmeActionMsg(null);
         setGstOverride(null);
         setGstr7Override(null);
@@ -309,7 +318,7 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
         setGstr7Error(false);
         setIsEditingFilings(false);
         setPortalMsg(null);
-    }, [gstProp.gstin]);
+    }, [gstProp.gstin, gstProp.lastApiSync, gstProp.gstr7LastUpdated, gstProp.msme?.lastFetchedAt]);
 
     const rolling12Months = useMemo(() => getRolling12Months(), []);
 
@@ -370,7 +379,7 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
 
     const handleCheckMsme = async (e) => {
         e.stopPropagation();
-        if (msmeLoading || !gst.gstin) return;
+        if (msmeLoading || isMsmeLockedUntilApril || !gst.gstin) return;
         setMsmeLoading(true);
         setMsmeActionMsg(null);
         try {
@@ -389,6 +398,78 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
             setMsmeActionMsg(err.message || 'Could not fetch MSME details');
         } finally {
             setMsmeLoading(false);
+        }
+    };
+
+    const handleDownloadMsmeCertificate = async (e) => {
+        e.stopPropagation();
+        if (msmePdfLoading || !gst.gstin || !isMsmeRegistered) return;
+        setMsmePdfLoading(true);
+        setMsmeActionMsg(null);
+        try {
+            const pdfBlob = await apiClient.fetchMsmeCertificatePdfBlob(gst.gstin);
+            const filename = `MSME-Certificate-${gst.gstin}.pdf`;
+            if (pdfBlob) {
+                const url = URL.createObjectURL(pdfBlob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                return;
+            }
+
+            // Fallback Udyam summary PDF when stored DB record lacks raw RPACPC base64 PDF
+            const { default: jsPDF } = await import('jspdf');
+            const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+            doc.setFillColor(22, 163, 74);
+            doc.rect(0, 0, 595, 68, 'F');
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(17);
+            doc.text('MSME / UDYAM REGISTRATION CERTIFICATE', 40, 38);
+            doc.setFontSize(10);
+            doc.text('Ministry of MSME Record Summary (Cached Portal Extract)', 40, 55);
+
+            doc.setTextColor(15, 23, 42);
+            const rows = [
+                ['Enterprise Name', msme?.enterpriseName || gst.tradeName || gst.legalName || 'N/A'],
+                ['GSTIN', gst.gstin],
+                ['PAN Number', panValue],
+                ['Udyam Registration No.', msme?.udyamNumber || 'N/A'],
+                ['MSME Status', msmePill.text],
+                ['Enterprise Category', msme?.enterpriseType || 'N/A'],
+                ['Last Year Category', msme?.lastYearEnterpriseType || 'N/A'],
+                ['Organisation Type', msme?.organizationType || 'N/A'],
+                ['Major Activity', msme?.majorActivity || 'N/A'],
+                ['Date of Incorporation', msme?.dateOfIncorporation || 'N/A'],
+                ['Date of Udyam Registration', msme?.dateOfUdyamRegistration || 'N/A'],
+                ['Location / State', [msme?.district, msme?.state, msme?.pincode].filter(Boolean).join(', ') || 'N/A'],
+                ['DIC / MSME-DI', [msme?.dic, msme?.msmeDi].filter(Boolean).join(' / ') || 'N/A']
+            ];
+
+            let y = 104;
+            rows.forEach(([label, val], idx) => {
+                if (idx % 2 === 0) {
+                    doc.setFillColor(248, 250, 252);
+                    doc.rect(36, y - 14, 523, 24, 'F');
+                }
+                doc.setFont(undefined, 'bold');
+                doc.setFontSize(10);
+                doc.setTextColor(71, 85, 105);
+                doc.text(label, 44, y);
+                doc.setFont(undefined, 'normal');
+                doc.setTextColor(15, 23, 42);
+                doc.text(String(val), 220, y, { maxWidth: 330 });
+                y += 26;
+            });
+
+            doc.save(filename);
+        } catch (err) {
+            setMsmeActionMsg(err?.message || 'Could not download MSME certificate PDF');
+        } finally {
+            setMsmePdfLoading(false);
         }
     };
 
@@ -524,6 +605,9 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
     const msmeCategory = getMsmeFilterStatus({ msme });
     const isMsmeRegistered = msmeCategory === 'registered';
     const isMsmeNotRegistered = msmeCategory === 'not_registered';
+    const msmeCycle = evaluateMsmeCyclePillar(msme?.lastFetchedAt);
+    const isMsmeLockedUntilApril = (isMsmeRegistered || isMsmeNotRegistered) && Boolean(msme?.lastFetchedAt) && !msmeCycle.due;
+    const msmeNextUnlockLabel = isMsmeLockedUntilApril && msmeCycle.nextEligibleDate ? formatGuardDate(msmeCycle.nextEligibleDate) : '';
 
     let msmePill = { text: 'Not checked', bg: '#f1f5f9', color: '#475569', border: '#cbd5e1' };
     if (isMsmeRegistered) {
@@ -988,105 +1072,163 @@ const GstCard = ({ gst: gstProp, onClick, onUpdate, isNew, isFirstFetch, thresho
                     background: '#f8fafc'
                 }}
             >
-                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem 1.1rem' }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
-                        <FileText size={14} color="#64748b" />
-                        <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#1e293b' }}>MSME</span>
-                        <span
-                            style={{
-                                fontSize: '0.7rem',
-                                fontWeight: 700,
-                                padding: '0.12rem 0.55rem',
-                                borderRadius: '6px',
-                                background: msmePill.bg,
-                                color: msmePill.color,
-                                border: `1px solid ${msmePill.border}`
-                            }}
-                        >
-                            {msmePill.text}
-                        </span>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '0.75rem' }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.6rem 1.1rem' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
+                                <FileText size={14} color="#64748b" />
+                                <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#1e293b' }}>MSME</span>
+                                <span
+                                    style={{
+                                        fontSize: '0.7rem',
+                                        fontWeight: 700,
+                                        padding: '0.12rem 0.55rem',
+                                        borderRadius: '6px',
+                                        background: msmePill.bg,
+                                        color: msmePill.color,
+                                        border: `1px solid ${msmePill.border}`
+                                    }}
+                                >
+                                    {msmePill.text}
+                                </span>
+                            </div>
+
+                            {msme?.udyamNumber && (
+                                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.76rem', color: '#64748b' }}>
+                                    <span>Udyam no.</span>
+                                    <strong style={{ color: '#0f172a', fontWeight: 700 }}>{msme.udyamNumber}</strong>
+                                    <button
+                                        onClick={(e) => handleCopy(e, msme.udyamNumber, setCopiedUdyam)}
+                                        title="Copy Udyam number"
+                                        style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem', display: 'inline-flex', color: '#94a3b8' }}
+                                    >
+                                        {copiedUdyam ? <Check size={12} color="#16a34a" /> : <Copy size={12} />}
+                                    </button>
+                                </div>
+                            )}
+
+                            {msme?.enterpriseType && (
+                                <div
+                                    style={{ fontSize: '0.76rem', color: '#64748b' }}
+                                    title={msme.classificationYear ? `Classification year ${msme.classificationYear}` : undefined}
+                                >
+                                    <span>Category </span>
+                                    <strong style={{ color: '#0f172a', fontWeight: 700 }}>{msme.enterpriseType}</strong>
+                                </div>
+                            )}
+
+                            {(msme?.lastYearEnterpriseType || (isMsmeRegistered && msme?.enterpriseType)) && (
+                                <div
+                                    style={{ fontSize: '0.76rem', color: '#64748b' }}
+                                    title={msme.lastYearEnterpriseType
+                                        ? `Last year category${msme.lastYearClassificationYear ? ` (${msme.lastYearClassificationYear})` : ''}${msme.lastYearDataYear ? ` • Data year ${msme.lastYearDataYear}` : ''}`
+                                        : 'No prior year classification found in Udyam record'}
+                                >
+                                    <span>Last year category </span>
+                                    <strong style={{ color: msme.lastYearEnterpriseType ? '#0f172a' : '#64748b', fontWeight: 700 }}>
+                                        {msme.lastYearEnterpriseType || 'N/A'}
+                                    </strong>
+                                    {msme.lastYearEnterpriseType && msme.lastYearClassificationYear && (
+                                        <span style={{ color: '#94a3b8', fontSize: '0.7rem' }}> ({msme.lastYearClassificationYear})</span>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        {(msme?.dateOfUdyamRegistration || isMsmeRegistered || (isMsmeNotRegistered && msme?.lastFetchedAt) || msmeNextUnlockLabel) && (
+                            <div style={{ marginTop: '0.32rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.35rem 0.65rem', fontSize: '0.73rem', color: '#64748b' }}>
+                                {msme?.dateOfUdyamRegistration && (
+                                    <span>
+                                        Registered on <strong style={{ color: '#0f172a', fontWeight: 700 }}>{msme.dateOfUdyamRegistration}</strong>
+                                    </span>
+                                )}
+                                {!msme?.dateOfUdyamRegistration && isMsmeRegistered && (
+                                    <span>
+                                        Udyam status verified {msme?.lastFetchedAt ? `• ${formatTimestamp(msme.lastFetchedAt)}` : ''}
+                                    </span>
+                                )}
+                                {isMsmeNotRegistered && msme?.lastFetchedAt && (
+                                    <span>
+                                        MSME checked • {formatTimestamp(msme.lastFetchedAt)}
+                                    </span>
+                                )}
+                                {msmeNextUnlockLabel && (
+                                    <span style={{ fontSize: '0.7rem', color: '#64748b' }}>
+                                        • Next MSME refresh on <strong style={{ color: '#0f172a', fontWeight: 700 }}>{msmeNextUnlockLabel}</strong>
+                                    </span>
+                                )}
+                            </div>
+                        )}
                     </div>
 
-                    {msme?.udyamNumber && (
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.76rem', color: '#64748b' }}>
-                            <span>Udyam no.</span>
-                            <strong style={{ color: '#0f172a', fontWeight: 700 }}>{msme.udyamNumber}</strong>
-                            <button
-                                onClick={(e) => handleCopy(e, msme.udyamNumber, setCopiedUdyam)}
-                                title="Copy Udyam number"
-                                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '0.1rem', display: 'inline-flex', color: '#94a3b8' }}
-                            >
-                                {copiedUdyam ? <Check size={12} color="#16a34a" /> : <Copy size={12} />}
-                            </button>
-                        </div>
-                    )}
+                    {((!isStandalone && isSuperAdmin) || isMsmeRegistered) && (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '0.32rem', flexShrink: 0, marginLeft: 'auto' }}>
+                            {!isStandalone && isSuperAdmin && (() => {
+                                const msmeBtnTitle = isMsmeLockedUntilApril
+                                    ? `Locked — Next enabled on ${msmeNextUnlockLabel} (Annual 1st April cycle)`
+                                    : isMsmeRegistered || isMsmeNotRegistered
+                                        ? 'Refresh MSME status manually from RPACPC'
+                                        : 'Check MSME status manually (Database-First, bypasses auto quota)';
+                                return (
+                                    <span
+                                        className={`lock-tooltip-wrap tip-right ${isMsmeLockedUntilApril ? 'is-locked' : ''}`}
+                                        data-lock-tip={isMsmeLockedUntilApril ? msmeBtnTitle : undefined}
+                                        title={msmeBtnTitle}
+                                    >
+                                        <button
+                                            type="button"
+                                            onClick={handleCheckMsme}
+                                            disabled={msmeLoading || isMsmeLockedUntilApril}
+                                            title={msmeBtnTitle}
+                                            style={{
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '0.3rem',
+                                                padding: '0.18rem 0.55rem',
+                                                borderRadius: '6px',
+                                                border: isMsmeLockedUntilApril ? '1px solid #cbd5e1' : '1px solid #bfdbfe',
+                                                background: isMsmeLockedUntilApril ? '#f1f5f9' : '#eff6ff',
+                                                color: isMsmeLockedUntilApril ? '#64748b' : '#1d4ed8',
+                                                fontSize: '0.68rem',
+                                                fontWeight: 700,
+                                                opacity: isMsmeLockedUntilApril ? 0.8 : 1,
+                                                cursor: msmeLoading ? 'wait' : isMsmeLockedUntilApril ? 'not-allowed' : 'pointer'
+                                            }}
+                                        >
+                                            {isMsmeLockedUntilApril ? <Lock size={11} /> : <RefreshCw size={11} />}
+                                            {msmeLoading ? 'Checking...' : 'Check MSME'}
+                                        </button>
+                                    </span>
+                                );
+                            })()}
 
-                    {msme?.enterpriseType && (
-                        <div
-                            style={{ fontSize: '0.76rem', color: '#64748b' }}
-                            title={msme.classificationYear ? `Classification year ${msme.classificationYear}` : undefined}
-                        >
-                            <span>Category </span>
-                            <strong style={{ color: '#0f172a', fontWeight: 700 }}>{msme.enterpriseType}</strong>
-                        </div>
-                    )}
-
-                    {(msme?.lastYearEnterpriseType || (isMsmeRegistered && msme?.enterpriseType)) && (
-                        <div
-                            style={{ fontSize: '0.76rem', color: '#64748b' }}
-                            title={msme.lastYearEnterpriseType
-                                ? `Last year category${msme.lastYearClassificationYear ? ` (${msme.lastYearClassificationYear})` : ''}${msme.lastYearDataYear ? ` • Data year ${msme.lastYearDataYear}` : ''}`
-                                : 'No prior year classification found in Udyam record'}
-                        >
-                            <span>Last year category </span>
-                            <strong style={{ color: msme.lastYearEnterpriseType ? '#0f172a' : '#64748b', fontWeight: 700 }}>
-                                {msme.lastYearEnterpriseType || 'N/A'}
-                            </strong>
-                            {msme.lastYearEnterpriseType && msme.lastYearClassificationYear && (
-                                <span style={{ color: '#94a3b8', fontSize: '0.7rem' }}> ({msme.lastYearClassificationYear})</span>
+                            {isMsmeRegistered && (
+                                <button
+                                    type="button"
+                                    onClick={handleDownloadMsmeCertificate}
+                                    disabled={msmePdfLoading}
+                                    title="Save MSME Udyam Registration Certificate (PDF)"
+                                    style={{
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '0.3rem',
+                                        padding: '0.18rem 0.55rem',
+                                        borderRadius: '6px',
+                                        border: '1px solid #86efac',
+                                        background: '#f0fdf4',
+                                        color: '#15803d',
+                                        fontSize: '0.68rem',
+                                        fontWeight: 700,
+                                        cursor: msmePdfLoading ? 'wait' : 'pointer'
+                                    }}
+                                >
+                                    <Download size={11} />
+                                    {msmePdfLoading ? 'Generating PDF...' : 'MSME Certificate'}
+                                </button>
                             )}
                         </div>
                     )}
-
-                    {!isStandalone && isSuperAdmin && (
-                        <button
-                            onClick={handleCheckMsme}
-                            disabled={msmeLoading}
-                            title={isMsmeRegistered || isMsmeNotRegistered
-                                ? 'Refresh MSME status manually from RPACPC'
-                                : 'Check MSME status manually (Database-First, bypasses auto quota)'}
-                            style={{
-                                marginLeft: 'auto',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '0.3rem',
-                                padding: '0.18rem 0.55rem',
-                                borderRadius: '6px',
-                                border: '1px solid #bfdbfe',
-                                background: '#eff6ff',
-                                color: '#1d4ed8',
-                                fontSize: '0.68rem',
-                                fontWeight: 700,
-                                cursor: msmeLoading ? 'wait' : 'pointer'
-                            }}
-                        >
-                            <RefreshCw size={11} />
-                            {msmeLoading ? 'Checking...' : 'Check MSME'}
-                        </button>
-                    )}
                 </div>
-
-                {msme?.dateOfUdyamRegistration && (
-                    <div style={{ marginTop: '0.28rem', fontSize: '0.74rem', color: '#64748b' }}>
-                        Registered on <strong style={{ color: '#0f172a', fontWeight: 700 }}>{msme.dateOfUdyamRegistration}</strong>
-                    </div>
-                )}
-
-                {!msme?.dateOfUdyamRegistration && isMsmeRegistered && (
-                    <div style={{ marginTop: '0.25rem', fontSize: '0.7rem', color: '#64748b' }}>
-                        Udyam status verified {msme?.lastFetchedAt ? `• ${formatTimestamp(msme.lastFetchedAt)}` : ''}
-                    </div>
-                )}
 
                 {msmeActionMsg && (
                     <div style={{ marginTop: '0.35rem', fontSize: '0.7rem', color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '6px', padding: '0.35rem 0.55rem', fontWeight: 600, wordBreak: 'break-word', overflowWrap: 'anywhere' }}>
