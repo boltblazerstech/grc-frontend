@@ -730,11 +730,19 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
 
   const lastAutoSyncRef = useRef(0);
   const autoSyncBusyRef = useRef(false);
+  const fetchInFlightRef = useRef(false);
 
   const fetchDashboardData = useCallback(async ({ silent = false } = {}) => {
+    const cached = !silent && apiClient.getCachedDetailsSync ? apiClient.getCachedDetailsSync() : null;
+    if (cached && cached.length > 0) {
+      setGstList(cached);
+      setLoading(false);
+      silent = true;
+    }
+
+    fetchInFlightRef.current = true;
     try {
       if (!silent) setLoading(true);
-      if (apiClient.clearCache) apiClient.clearCache();
       const [data, config] = await Promise.all([
         apiClient.getDetails(true),
         apiClient.getRuleConfig(),
@@ -756,14 +764,21 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
         setError(err.message || "Failed to connect to backend.");
       }
     } finally {
+      fetchInFlightRef.current = false;
       if (!silent) setLoading(false);
     }
   }, []);
 
+  const currentUserId = currentUser?.id ?? null;
+  const currentUserRole = currentUser?.role ?? null;
+
   useEffect(() => {
+    if (forceRefreshFlag > 0 && apiClient.clearCache) {
+      apiClient.clearCache();
+    }
     fetchDashboardData();
     // If logged out, force grid view and reset search & filters (controls are hidden until login)
-    if (!currentUser) {
+    if (!currentUserId) {
       setViewMode("grid");
       setCurrentPage(1);
       setSearchTerm("");
@@ -773,7 +788,7 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
       setMsmeFilter("all");
       setSortBy("latest");
     }
-  }, [forceRefreshFlag, currentUser, fetchDashboardData]);
+  }, [forceRefreshFlag, currentUserId, currentUserRole, fetchDashboardData]);
 
   // Keep Dashboard synced automatically with newly received ScrapDMS GSTINs without manual refresh clicks
   useEffect(() => {
@@ -783,8 +798,8 @@ const Dashboard = ({ forceRefreshFlag, currentUser, onOpenGstr7 }) => {
   useEffect(() => {
     const syncIfIdle = (minGapMs) => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-      if (autoSyncBusyRef.current) return;
-      if (Date.now() - lastAutoSyncRef.current < minGapMs) return;
+      if (autoSyncBusyRef.current || fetchInFlightRef.current) return;
+      if (lastAutoSyncRef.current === 0 || Date.now() - lastAutoSyncRef.current < minGapMs) return;
       fetchDashboardData({ silent: true });
     };
 

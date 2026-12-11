@@ -42,9 +42,15 @@ function App() {
               handleLogout();
               alert("Your account has been deactivated. Please contact administrator.");
             } else {
-              // Update local user data in case name/role changed
+              // Update local user data only if meaningful fields changed (avoid re-triggering Dashboard fetch)
               localStorage.setItem('grc_user', JSON.stringify(user));
-              setCurrentUser(user);
+              setCurrentUser(prev => {
+                if (prev && prev.id === user.id && prev.role === user.role
+                    && prev.name === user.name && prev.active === user.active) {
+                  return prev;
+                }
+                return user;
+              });
             }
           })
           .catch(() => {

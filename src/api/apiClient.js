@@ -8,6 +8,7 @@ const API_INVOICE_URL = `${_BACKEND}/api/admin/invoices`;
 const API_HITS_URL = `${_BACKEND}/api/admin/api-hits`;
 
 let _cachedDetails = null;
+let _detailsInFlight = null;
 
 export function clearDetailsCache() {
     _cachedDetails = null;
@@ -58,22 +59,35 @@ export const apiClient = {
         _cachedDetails = null;
     },
 
+    getCachedDetailsSync() {
+        return Array.isArray(_cachedDetails) && _cachedDetails.length > 0 ? _cachedDetails : null;
+    },
+
     async getDetails(force = false) {
         if (!force && _cachedDetails && Array.isArray(_cachedDetails) && _cachedDetails.length > 0) {
             return _cachedDetails;
         }
-        const cacheBuster = `?_t=${Date.now()}`;
-        const response = await fetch(`${API_BASE_URL}/details${cacheBuster}`, {
-            headers: {
+        if (_detailsInFlight) {
+            return _detailsInFlight;
+        }
+        const cacheBuster = force ? `?_t=${Date.now()}` : '';
+        _detailsInFlight = fetch(`${API_BASE_URL}/details${cacheBuster}`, {
+            headers: force ? {
                 'Cache-Control': 'no-cache, no-store, must-revalidate',
                 'Pragma': 'no-cache',
                 'Expires': '0'
-            }
-        });
-        if (!response.ok) throw new Error('Failed to fetch details');
-        const data = await response.json();
-        _cachedDetails = data;
-        return data;
+            } : undefined
+        })
+            .then(async (response) => {
+                if (!response.ok) throw new Error('Failed to fetch details');
+                const data = await response.json();
+                _cachedDetails = data;
+                return data;
+            })
+            .finally(() => {
+                _detailsInFlight = null;
+            });
+        return _detailsInFlight;
     },
 
     async getDetailByGstin(gstin) {
